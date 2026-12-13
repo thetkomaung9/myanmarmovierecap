@@ -1,0 +1,207 @@
+import { MovieRecapProject } from '../data/recapCatalog';
+
+const USER_PROJECTS_STORAGE_KEY = 'recapmm_user_projects_v1';
+const SHOW_DEMO_STORAGE_KEY = 'recapmm_show_demo_projects_v1';
+
+const VIDEO_DB_NAME = 'recapmm_media_db_v1';
+const VIDEO_STORE_NAME = 'uploaded_videos';
+
+/**
+ * Strip transient fields or oversized inline audio before saving to localStorage/server
+ * while keeping full text, timestamps, story memory, and overlay configuration intact.
+ */
+function sanitizeProjectForStorage(
+  project: MovieRecapProject,
+  preserveAudio = false,
+  preserveImages = true
+): MovieRecapProject {
+  return {
+    ...project,
+    overlays: preserveImages
+      ? project.overlays
+      : {
+          ...project.overlays,
+          logoImageDataUrl: undefined,
+        },
+    units: project.units.map((u) => {
+      const next = { ...u };
+      if (!preserveAudio) {
+        delete next.audioDataUrl;
+      }
+      if (!preserveImages && next.imageUrl && next.imageUrl.startsWith('data:')) {
+        delete next.imageUrl;
+      }
+      return next;
+    }),
+  };
+}
+
+export function loadShowDemoPreference(): boolean {
+  try {
+    return window.localStorage.getItem(SHOW_DEMO_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function saveShowDemoPreference(show: boolean): void {
+  try {
+    window.localStorage.setItem(SHOW_DEMO_STORAGE_KEY, show ? 'true' : 'false');
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadUserProjectsFromLocal(): MovieRecapProject[] {
+  try {
+    const raw = window.localStorage.getItem(USER_PROJECTS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return parsed.filter((p) => p && typeof p.id === 'string' && !p.isDemo);
+    }
+  } catch {
+    // Ignore storage parse error
+  }
+  return [];
+}
+
+export function saveUserProjectsToLocal(projects: MovieRecapProject[]): void {
+  const userOnly = projects.filter((p) => !p.isDemo);
+  try {
+    window.localStorage.setItem(
+      USER_PROJECTS_STORAGE_KEY,
+      JSON.stringify(userOnly.map((p) => sanitizeProjectForStorage(p, true, true)))
+    );
+  } catch {
+    // Retry without inline WAV audio first
+    try {
+      window.localStorage.setItem(
+        USER_PROJECTS_STORAGE_KEY,
+        JSON.stringify(userOnly.map((p) => sanitizeProjectForStorage(p, false, true)))
+      );
+    } catch {
+      // Final fallback: strip inline images as well if quota is tight
+      try {
+        window.localStorage.setItem(
+          USER_PROJECTS_STORAGE_KEY,
+          JSON.stringify(userOnly.map((p) => sanitizeProjectForStorage(p, false, false)))
+        );
+      } catch {
+        // Ignore if storage is disabled
+      }
+    }
+  }
+}
+
+export async function fetchUserProjectsFromServer(): Promise<MovieRecapProject[]> {
+  try {
+    const res = await fetch('/api/projects');
+    if (!res.ok) return [];
+    const data = await res.json();
+    if (Array.isArray(data.projects)) {
+      return data.projects.filter(
+        (p: MovieRecapProject) => p && typeof p.id === 'string' && !p.isDemo
+      );
+    }
+  } catch {
+    // Offline or server unavailable
+  }
+  return [];
+}
+
+export async function persistUserProjectToServer(
+  project: MovieRecapProject
+): Promise<void> {
+  if (project.isDemo) return;
+  try {
+    await fetch('/api/projects', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        project: sanitizeProjectForStorage(project, false),
+      }),
+    });
+  } catch {
+    // Keep localStorage copy even if server call fails
+  }
+}
+
+export async function deleteUserProjectFromServer(
+  projectId: string
+): Promise<void> {
+  try {
+    await fetch(`/api/projects/${encodeURIComponent(projectId)}`, {
+      method: 'DELETE',
+    });
+  } catch {
+    // Ignore network error
+  }
+}
+
+// --- IndexedDB for persisting uploaded MP4 / MOV / WEBM blobs across page refreshes ---
+
+function openMediaDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = window.indexedDB.open(VIDEO_DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(VIDEO_STORE_NAME)) {
+        db.createObjectStore(VIDEO_STORE_NAME);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function saveUploadedVideoBlob(
+  projectId: string,
+  fileBlob: Blob
+): Promise<void> {
+  try {
+    const db = await openMediaDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(VIDEO_STORE_NAME, 'readwrite');
+      tx.objectStore(VIDEO_STORE_NAME).put(fileBlob, projectId);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    // Ignore IndexedDB error
+  }
+}
+
+export async function loadUploadedVideoBlob(
+  projectId: string
+): Promise<Blob | null> {
+  try {
+    const db = await openMediaDb();
+    const result = await new Promise<Blob | null>((resolve, reject) => {
+      const tx = db.transaction(VIDEO_STORE_NAME, 'readonly');
+      const req = tx.objectStore(VIDEO_STORE_NAME).get(projectId);
+      req.onsuccess = () => resolve((req.result as Blob) || null);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    return result;
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteUploadedVideoBlob(projectId: string): Promise<void> {
+  try {
+    const db = await openMediaDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(VIDEO_STORE_NAME, 'readwrite');
+      tx.objectStore(VIDEO_STORE_NAME).delete(projectId);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    // Ignore IndexedDB error
+  }
+}
