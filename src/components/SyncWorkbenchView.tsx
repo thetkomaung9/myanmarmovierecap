@@ -271,6 +271,7 @@ export const SyncWorkbenchView: React.FC<SyncWorkbenchViewProps> = ({
         );
         onUpdateProject({
           ...project,
+          ttsEngine: fitRes.engine || project.ttsEngine || 'edge',
           units: recalculateSmartSyncUnits(updated, {
             edgeRatePercent: project.edgeRatePercent,
             shortPauses: project.overlays.shortPauses,

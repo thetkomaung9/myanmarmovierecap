@@ -460,6 +460,7 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
 
       onUpdateProject({
         ...project,
+        ttsEngine: fitRes.engine || project.ttsEngine || 'edge',
         units: resynced,
       });
 
@@ -912,9 +913,20 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
 
           {/* Narrator Voice Persona */}
           <div className="space-y-2">
-            <label className="block text-xs font-medium text-[#CBD5E1]">
-              Burmese Narrator Voice
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label className="block text-xs font-medium text-[#CBD5E1]">
+                Burmese Narrator Voice
+              </label>
+              <span
+                className={`px-1.5 py-0.5 rounded text-[10px] font-mono-tabular border ${
+                  project.ttsEngine === 'gemini'
+                    ? 'bg-[#2A1D12] border-[#D97706]/60 text-[#FBBF24]'
+                    : 'bg-[#0F241B] border-[#16A34A]/60 text-[#4ADE80]'
+                }`}
+              >
+                {project.ttsEngine === 'gemini' ? 'Gemini TTS' : 'Edge TTS'}
+              </span>
+            </div>
             <select
               value={project.voicePersona}
               onChange={(e) =>
@@ -1397,7 +1409,7 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
                     <Volume2 className="w-3.5 h-3.5 text-[#60A5FA]" />
                     <span>
                       {isSynthesizingSegmentId === currentUnit.id
-                        ? 'Synthesizing WAV...'
+                        ? 'Synthesizing TTS...'
                         : `Speak ID ${String(currentUnit.id).padStart(5, '0')} (TTS)`}
                     </span>
                   </button>

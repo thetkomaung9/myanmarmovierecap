@@ -14,6 +14,7 @@ export interface TtsFitResult {
   ttsRatePercent: number;
   fitStatus: 'OK' | 'LONG';
   shortenAttempts: number;
+  engine?: 'edge' | 'gemini';
 }
 
 /**
@@ -21,6 +22,7 @@ export interface TtsFitResult {
  */
 export function measureWavDataUrlDuration(audioDataUrl: string): number | null {
   try {
+    if (!audioDataUrl.startsWith('data:audio/wav')) return null;
     const commaIdx = audioDataUrl.indexOf(',');
     if (commaIdx === -1) return null;
     const b64 = audioDataUrl.slice(commaIdx + 1);
@@ -31,6 +33,16 @@ export function measureWavDataUrlDuration(audioDataUrl: string): number | null {
     const bytes = new Uint8Array(len);
     for (let i = 0; i < Math.min(len, 256); i++) {
       bytes[i] = binary.charCodeAt(i);
+    }
+
+    // Verify RIFF header before reading WAV byteRate
+    if (
+      bytes[0] !== 0x52 ||
+      bytes[1] !== 0x49 ||
+      bytes[2] !== 0x46 ||
+      bytes[3] !== 0x46
+    ) {
+      return null;
     }
 
     const view = new DataView(bytes.buffer);
@@ -44,6 +56,28 @@ export function measureWavDataUrlDuration(audioDataUrl: string): number | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Measures duration in seconds for either data:audio/mpeg (48kbps CBR MP3) or data:audio/wav URLs.
+ */
+export function measureAudioDataUrlDuration(audioDataUrl: string): number | null {
+  if (audioDataUrl.startsWith('data:audio/wav')) {
+    return measureWavDataUrlDuration(audioDataUrl);
+  }
+  if (audioDataUrl.startsWith('data:audio/mpeg') || audioDataUrl.startsWith('data:audio/mp3')) {
+    try {
+      const commaIdx = audioDataUrl.indexOf(',');
+      if (commaIdx === -1) return null;
+      const b64 = audioDataUrl.slice(commaIdx + 1).trim();
+      const padding = b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0;
+      const byteLength = Math.max(0, Math.floor((b64.length * 3) / 4) - padding);
+      return byteLength > 0 ? Number((byteLength / 6000).toFixed(2)) : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
 export async function synthesizeUnitTtsWithFitCheck(params: {
@@ -72,10 +106,14 @@ export async function synthesizeUnitTtsWithFitCheck(params: {
   let currentText = (unit.translation || unit.source_text || '').trim();
   let shortenAttempts = 0;
 
+  let engineUsed: 'edge' | 'gemini' = 'edge';
+
   const callTts = async (textToSpeak: string, extraRatePercent = 0) => {
     const data = await fetchWithProgress<{
       audioDataUrl?: string;
       durationSeconds?: number;
+      rawDurationSeconds?: number;
+      engine?: 'edge' | 'gemini';
     }>(
       '/api/recap/tts',
       {
@@ -91,13 +129,24 @@ export async function synthesizeUnitTtsWithFitCheck(params: {
       (msg) => onStatus?.(msg)
     );
     const audioDataUrl = String(data.audioDataUrl || '');
-    const measuredWav = audioDataUrl
-      ? measureWavDataUrlDuration(audioDataUrl)
+    if (data.engine === 'gemini' || data.engine === 'edge') {
+      engineUsed = data.engine;
+    }
+    const serverDuration =
+      Number(data.rawDurationSeconds) > 0
+        ? Number(data.rawDurationSeconds)
+        : Number(data.durationSeconds) > 0
+        ? Number(data.durationSeconds)
+        : null;
+    const measuredFallback = audioDataUrl
+      ? measureAudioDataUrlDuration(audioDataUrl)
       : null;
     const rawDuration =
-      measuredWav && measuredWav > 0
-        ? measuredWav
-        : Number(data.durationSeconds) || clipDurationSec;
+      serverDuration && serverDuration > 0
+        ? serverDuration
+        : measuredFallback && measuredFallback > 0
+        ? measuredFallback
+        : clipDurationSec;
 
     return { audioDataUrl, rawDuration };
   };
@@ -165,5 +214,6 @@ export async function synthesizeUnitTtsWithFitCheck(params: {
     ttsRatePercent,
     fitStatus,
     shortenAttempts,
+    engine: engineUsed,
   };
 }

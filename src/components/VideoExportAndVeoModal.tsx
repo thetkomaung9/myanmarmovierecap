@@ -574,9 +574,10 @@ export const VideoExportAndVeoModal: React.FC<VideoExportAndVeoModalProps> = ({
           )
         : [...project.units];
 
-      // Step 1: Synthesize & auto-fit Burmese TTS voice for any segment missing WAV audio
+      // Step 1: Synthesize & auto-fit Burmese TTS voice for any segment missing audio
       if (includeAutoTtsBeforeRender) {
         const totalToSynthesize = workingUnits.length;
+        let detectedEngine: 'edge' | 'gemini' = project.ttsEngine || 'edge';
         for (let i = 0; i < totalToSynthesize; i++) {
           if (cancelRenderRef.current) throw new Error('Render cancelled by user.');
           const u = workingUnits[i];
@@ -594,6 +595,7 @@ export const VideoExportAndVeoModal: React.FC<VideoExportAndVeoModalProps> = ({
                 skipAiShorten: Boolean(project.scriptExactWords),
                 onStatus: (msg) => setRenderStageText(msg),
               });
+              if (fitRes.engine) detectedEngine = fitRes.engine;
               if (fitRes.audioDataUrl) {
                 workingUnits[i] = {
                   ...u,
@@ -637,6 +639,7 @@ export const VideoExportAndVeoModal: React.FC<VideoExportAndVeoModalProps> = ({
         );
         onUpdateProject({
           ...project,
+          ttsEngine: detectedEngine,
           overlays: {
             ...project.overlays,
             exportResolution,
@@ -1759,7 +1762,10 @@ export const VideoExportAndVeoModal: React.FC<VideoExportAndVeoModalProps> = ({
           // Synthesize Burmese TTS for the shot if available
           let shotDurSec = 2.4;
           try {
-            const ttsData = await fetchWithProgress<{ audioDataUrl?: string }>(
+            const ttsData = await fetchWithProgress<{
+              audioDataUrl?: string;
+              durationSeconds?: number;
+            }>(
               '/api/recap/tts',
               {
                 method: 'POST',
@@ -1773,14 +1779,15 @@ export const VideoExportAndVeoModal: React.FC<VideoExportAndVeoModalProps> = ({
               (msg) => setVeoStatusLog(msg)
             );
             if (ttsData.audioDataUrl) {
-              const wavResp = await fetch(ttsData.audioDataUrl);
-              const arrBuf = await wavResp.arrayBuffer();
+              const audioResp = await fetch(ttsData.audioDataUrl);
+              const arrBuf = await audioResp.arrayBuffer();
               const audioBuf = await audioCtx.decodeAudioData(arrBuf);
               const src = audioCtx.createBufferSource();
               src.buffer = audioBuf;
               src.connect(destNode);
               src.start();
-              shotDurSec = Math.min(4.5, Math.max(2.2, audioBuf.duration));
+              const dur = audioBuf.duration || Number(ttsData.durationSeconds) || 2.4;
+              shotDurSec = Math.min(4.5, Math.max(2.2, dur));
             }
           } catch {
             // Keep visual shot duration

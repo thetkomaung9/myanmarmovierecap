@@ -241,6 +241,9 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
   const [voicePersona, setVoicePersona] = useState<EdgeVoiceId>(
     activeStory?.voicePersona || 'my-MM-ThihaNeural'
   );
+  const [ttsEngine, setTtsEngine] = useState<'edge' | 'gemini'>(
+    activeStory?.ttsEngine || 'edge'
+  );
   const [aspectRatio, setAspectRatio] = useState<'16:9' | '9:16'>(
     activeStory?.overlays.outputRatio === '9:16' ? '9:16' : '16:9'
   );
@@ -337,6 +340,7 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
       setTargetMinutes(activeProject.targetRecapMinutes || 5);
       setAdaptMode(activeProject.storyAdaptMode || 'adapt');
       setVoicePersona(activeProject.voicePersona);
+      setTtsEngine(activeProject.ttsEngine || 'edge');
       setAspectRatio(
         activeProject.overlays.outputRatio === '9:16' ? '9:16' : '16:9'
       );
@@ -386,6 +390,7 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
       recapDurationMinutes: Number(Math.max(0.2, totalSec / 60).toFixed(2)),
       episodeCount: 1,
       voicePersona,
+      ttsEngine,
       edgeRatePercent: 0,
       maxVideoSpeed: 1.05,
       maxVideoSlow: 1.0,
@@ -668,6 +673,7 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
         ),
         episodeCount: 1,
         voicePersona,
+        ttsEngine,
         edgeRatePercent: 0,
         maxVideoSpeed: 1.05,
         maxVideoSlow: 1.0,
@@ -1097,6 +1103,7 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
         const data = await fetchWithProgress<{
           audioDataUrl?: string;
           durationSeconds?: number;
+          engine?: 'edge' | 'gemini';
         }>(
           '/api/recap/tts',
           {
@@ -1114,6 +1121,8 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
         if (!data.audioDataUrl) {
           throw new Error('TTS failed to return audio.');
         }
+        const resolvedEngine = data.engine === 'gemini' ? 'gemini' : 'edge';
+        setTtsEngine(resolvedEngine);
         audioUrl = String(data.audioDataUrl);
         dur = Number(data.durationSeconds) || dur;
         const updated = scenes.map((s, i) =>
@@ -1121,7 +1130,7 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
             ? { ...s, audioDataUrl: audioUrl, ttsDuration: dur, fitStatus: 'OK' as const }
             : s
         );
-        persistStoryUpdates(updated, storyBible);
+        persistStoryUpdates(updated, storyBible, { ttsEngine: resolvedEngine });
       }
 
       if (previewAudioRef.current) previewAudioRef.current.pause();
@@ -1153,53 +1162,58 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
     setErrorBox(null);
 
     const updated = [...scenes];
-    for (let i = 0; i < updated.length; i++) {
-      const sc = updated[i];
-      setTtsProgressText(`Synthesizing Burmese narration ${i + 1}/${updated.length}...`);
-      try {
-        const fitRes = await synthesizeUnitTtsWithFitCheck({
-          unit: {
-            ...sc,
-            // Give generous room matching story pacing so scenes follow narration duration cleanly
-            video_start: 0,
-            video_end: Math.max(4, (sc.translation.length || 40) / 8.5),
-          },
-          voicePersona,
-          shortPauses: true,
-          edgeRatePercent: 0,
-          skipAiShorten: adaptMode === 'exact',
-          onStatus: (m) => setTtsProgressText(m),
-        });
-        updated[i] = {
-          ...sc,
-          translation: fitRes.translation,
-          audioDataUrl: fitRes.audioDataUrl,
-          rawTtsDuration: fitRes.rawTtsDuration,
-          ttsDuration: fitRes.ttsDuration,
-          ttsRatePercent: fitRes.ttsRatePercent,
-          fitStatus: 'OK',
-        };
-      } catch (err: unknown) {
-        const payload = extractApiErrorPayload(err);
-        const msg = err instanceof Error ? err.message : 'TTS failed';
-        setTtsProgressText(`Scene ${i + 1} TTS error: ${msg}`);
-        if (payload?.code === 'DAILY_QUOTA_EXCEEDED') {
-          setErrorBox({
-            code: 'DAILY_QUOTA_EXCEEDED',
-            en: typeof payload.error === 'string' ? payload.error : msg,
-            mm:
-              typeof payload.errorMm === 'string'
-                ? payload.errorMm
-                : 'ယနေ့အတွက် Gemini Free Tier နေ့စဉ် Quota ကုန်သွားပါပြီ။',
-            detail: typeof payload.detail === 'string' ? payload.detail : msg,
-            rateLimitUrl: extractRateLimitUrl(payload, msg),
-          });
-          break;
+        let batchEngine: 'edge' | 'gemini' = ttsEngine;
+        for (let i = 0; i < updated.length; i++) {
+          const sc = updated[i];
+          setTtsProgressText(`Synthesizing Burmese narration ${i + 1}/${updated.length}...`);
+          try {
+            const fitRes = await synthesizeUnitTtsWithFitCheck({
+              unit: {
+                ...sc,
+                // Give generous room matching story pacing so scenes follow narration duration cleanly
+                video_start: 0,
+                video_end: Math.max(4, (sc.translation.length || 40) / 8.5),
+              },
+              voicePersona,
+              shortPauses: true,
+              edgeRatePercent: 0,
+              skipAiShorten: adaptMode === 'exact',
+              onStatus: (m) => setTtsProgressText(m),
+            });
+            if (fitRes.engine) {
+              batchEngine = fitRes.engine;
+              setTtsEngine(fitRes.engine);
+            }
+            updated[i] = {
+              ...sc,
+              translation: fitRes.translation,
+              audioDataUrl: fitRes.audioDataUrl,
+              rawTtsDuration: fitRes.rawTtsDuration,
+              ttsDuration: fitRes.ttsDuration,
+              ttsRatePercent: fitRes.ttsRatePercent,
+              fitStatus: 'OK',
+            };
+          } catch (err: unknown) {
+            const payload = extractApiErrorPayload(err);
+            const msg = err instanceof Error ? err.message : 'TTS failed';
+            setTtsProgressText(`Scene ${i + 1} TTS error: ${msg}`);
+            if (payload?.code === 'DAILY_QUOTA_EXCEEDED') {
+              setErrorBox({
+                code: 'DAILY_QUOTA_EXCEEDED',
+                en: typeof payload.error === 'string' ? payload.error : msg,
+                mm:
+                  typeof payload.errorMm === 'string'
+                    ? payload.errorMm
+                    : 'ယနေ့အတွက် Gemini Free Tier နေ့စဉ် Quota ကုန်သွားပါပြီ။',
+                detail: typeof payload.detail === 'string' ? payload.detail : msg,
+                rateLimitUrl: extractRateLimitUrl(payload, msg),
+              });
+              break;
+            }
+          }
         }
-      }
-    }
 
-    persistStoryUpdates(updated, storyBible);
+        persistStoryUpdates(updated, storyBible, { ttsEngine: batchEngine });
     setTtsProgressText(`Burmese TTS ready for ${updated.filter((u) => Boolean(u.audioDataUrl)).length}/${updated.length} scenes.`);
     setIsSynthesizingAllTts(false);
   };
@@ -1682,9 +1696,20 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
           {/* Narrator Voice + Aspect Ratio */}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-[11px] text-[#94A3B8] mb-1">
-                Narrator Voice
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label className="block text-[11px] text-[#94A3B8]">
+                  Narrator Voice
+                </label>
+                <span
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-mono-tabular border ${
+                    ttsEngine === 'gemini'
+                      ? 'bg-[#2A1D12] border-[#D97706]/60 text-[#FBBF24]'
+                      : 'bg-[#0F241B] border-[#16A34A]/60 text-[#4ADE80]'
+                  }`}
+                >
+                  {ttsEngine === 'gemini' ? 'Gemini TTS' : 'Edge TTS'}
+                </span>
+              </div>
               <div className="grid grid-cols-2 gap-1.5">
                 {(['my-MM-ThihaNeural', 'my-MM-NilarNeural'] as EdgeVoiceId[]).map(
                   (vid) => (

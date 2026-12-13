@@ -90,6 +90,7 @@ export const CatalogDiscoveryView: React.FC<CatalogDiscoveryViewProps> = ({
   const [spotlightSegIndex, setSpotlightSegIndex] = useState<number>(0);
   const [isSynthesizingPreview, setIsSynthesizingPreview] = useState(false);
   const [previewAudioUrl, setPreviewAudioUrl] = useState<string | null>(null);
+  const [spotlightTtsEngine, setSpotlightTtsEngine] = useState<'edge' | 'gemini'>('edge');
   const [imageErrors, setImageErrors] = useState<Record<string, boolean>>({});
 
   const spotlightProject = useMemo(
@@ -181,10 +182,14 @@ export const CatalogDiscoveryView: React.FC<CatalogDiscoveryViewProps> = ({
           text: currentSpotlightUnit.translation || currentSpotlightUnit.source_text,
           voicePersona: spotlightProject.voicePersona,
           shortPauses: spotlightProject.overlays.shortPauses,
+          ratePercent: spotlightProject.edgeRatePercent,
         }),
       });
       const data = await res.json();
       if (res.ok && data.audioDataUrl) {
+        if (data.engine === 'gemini' || data.engine === 'edge') {
+          setSpotlightTtsEngine(data.engine);
+        }
         setPreviewAudioUrl(data.audioDataUrl);
         const audio = new Audio(data.audioDataUrl);
         audio.play().catch(() => {});
@@ -378,6 +383,17 @@ export const CatalogDiscoveryView: React.FC<CatalogDiscoveryViewProps> = ({
                         {spotlightProject.voicePersona === 'my-MM-ThihaNeural'
                           ? 'Thiha (Male)'
                           : 'Nilar (Female)'}
+                      </span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-mono-tabular border ${
+                          (spotlightProject.ttsEngine || spotlightTtsEngine) === 'gemini'
+                            ? 'bg-[#2A1D12] border-[#D97706]/60 text-[#FBBF24]'
+                            : 'bg-[#0F241B] border-[#16A34A]/60 text-[#4ADE80]'
+                        }`}
+                      >
+                        {(spotlightProject.ttsEngine || spotlightTtsEngine) === 'gemini'
+                          ? 'Gemini TTS'
+                          : 'Edge TTS'}
                       </span>
                     </div>
 
@@ -728,6 +744,9 @@ export const CatalogDiscoveryView: React.FC<CatalogDiscoveryViewProps> = ({
                         {v.label}
                       </button>
                     ))}
+                    <span className="px-1.5 py-0.5 rounded text-[10px] font-mono-tabular bg-[#0F241B] border border-[#16A34A]/60 text-[#4ADE80] shrink-0">
+                      Edge TTS
+                    </span>
                   </div>
 
                   {hasActiveFilters && (

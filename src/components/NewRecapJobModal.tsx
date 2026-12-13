@@ -386,6 +386,7 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
   const [category, setCategory] = useState<RecapCategory>('Sci-Fi & Thriller');
   const [outputRatio, setOutputRatio] = useState<OutputRatio>('16:9');
   const [voicePersona, setVoicePersona] = useState<EdgeVoiceId>('my-MM-ThihaNeural');
+  const [ttsEngine, setTtsEngine] = useState<'edge' | 'gemini'>('edge');
   const [rawTranscript, setRawTranscript] = useState(SAMPLE_ENGLISH_SRT);
   const [isTranscribingAudio, setIsTranscribingAudio] = useState(false);
 
@@ -542,7 +543,11 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
     try {
       let audioUrl = scene.previewAudioUrl;
       if (!audioUrl) {
-        const data = await fetchWithProgress<{ audioDataUrl?: string }>(
+        const data = await fetchWithProgress<{
+          audioDataUrl?: string;
+          durationSeconds?: number;
+          engine?: 'edge' | 'gemini';
+        }>(
           '/api/recap/tts',
           {
             method: 'POST',
@@ -556,11 +561,21 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
           },
           (msg) => setProgressDetail(msg)
         );
+        if (data.engine === 'gemini' || data.engine === 'edge') {
+          setTtsEngine(data.engine);
+        }
         audioUrl = String(data.audioDataUrl || '');
         if (audioUrl) {
+          const dur = Number(data.durationSeconds);
           setScriptScenes((prev) =>
             prev.map((s) =>
-              s.id === scene.id ? { ...s, previewAudioUrl: audioUrl } : s
+              s.id === scene.id
+                ? {
+                    ...s,
+                    previewAudioUrl: audioUrl,
+                    ...(dur > 0 ? { durationSec: dur } : {}),
+                  }
+                : s
             )
           );
         }
@@ -1143,6 +1158,7 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
               skipAiShorten: scriptExactWords,
               onStatus: (msg) => setProgressDetail(msg),
             });
+            if (fitRes.engine) setTtsEngine(fitRes.engine);
             if (fitRes.audioDataUrl) {
               workingUnits[idx] = {
                 ...unit,
@@ -1213,6 +1229,7 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
           recapDurationMinutes: totalScriptMinutes,
           episodeCount: 1,
           voicePersona,
+          ttsEngine,
           edgeRatePercent: 5,
           maxVideoSpeed: 1.25,
           maxVideoSlow: 1.35,
@@ -1585,6 +1602,7 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
               storyContext: finalMemory,
               onStatus: (msg) => setProgressDetail(msg),
             });
+            if (fitRes.engine) setTtsEngine(fitRes.engine);
             if (fitRes.audioDataUrl) {
               fitMap.set(unit.id, fitRes);
             }
@@ -1690,6 +1708,7 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
         recapDurationMinutes: totalRecapMinutes,
         episodeCount: 1,
         voicePersona,
+        ttsEngine,
         edgeRatePercent: 5,
         maxVideoSpeed: effectiveJobMode === 'recap' ? 1.1 : 1.25,
         maxVideoSlow: 1.35,
@@ -2510,9 +2529,20 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[#CBD5E1] mb-1">
-                  Narrator Voice
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-xs font-medium text-[#CBD5E1]">
+                    Narrator Voice
+                  </label>
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono-tabular border ${
+                      ttsEngine === 'gemini'
+                        ? 'bg-[#2A1D12] border-[#D97706]/60 text-[#FBBF24]'
+                        : 'bg-[#0F241B] border-[#16A34A]/60 text-[#4ADE80]'
+                    }`}
+                  >
+                    {ttsEngine === 'gemini' ? 'Gemini TTS' : 'Edge TTS'}
+                  </span>
+                </div>
                 <select
                   disabled={isRunning}
                   value={voicePersona}

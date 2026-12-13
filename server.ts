@@ -25,7 +25,9 @@ import {
 } from "./server/youtubeSourceDownloader.ts";
 import { registerStoryStudioRoutes } from "./server/storyStudioRoutes.ts";
 import { GEMINI_MODELS } from "./server/geminiModels.ts";
+import { MsEdgeTTS, OUTPUT_FORMAT } from "msedge-tts";
 import {
+  DailyQuotaExhaustedError,
   callGeminiJsonWithRetry,
   callGeminiWithQuota,
   createProgressResponder,
@@ -33,6 +35,7 @@ import {
   formatFriendlyGeminiError,
   getGenAIClient,
   getTtsGenAIClient,
+  isDailyQuotaExhausted,
 } from "./server/geminiCall.ts";
 import {
   analyzeVideoWithLowResAndChunking,
@@ -149,6 +152,303 @@ function sanitizeTranslationText(value: string): string {
   }
   return text;
 }
+
+// 5. Burmese Narrator TTS Voice Synthesis (Primary: Microsoft Edge Neural TTS, Fallback: Gemini TTS)
+const EDGE_TTS_MAX_CONCURRENT = 3;
+const EDGE_TTS_TIMEOUT_MS = 30_000;
+const EDGE_TTS_RETRIES = 2;
+let edgeActiveCount = 0;
+const edgeWaitQueue: Array<() => void> = [];
+
+async function withEdgeTtsSlot<T>(fn: () => Promise<T>): Promise<T> {
+  if (edgeActiveCount >= EDGE_TTS_MAX_CONCURRENT) {
+    await new Promise<void>((resolve) => edgeWaitQueue.push(resolve));
+  }
+  edgeActiveCount++;
+  try {
+    return await fn();
+  } finally {
+    edgeActiveCount--;
+    const next = edgeWaitQueue.shift();
+    if (next) next();
+  }
+}
+
+interface EdgeVoiceEntry {
+  tts: MsEdgeTTS;
+  initPromise: Promise<void> | null;
+  activeStreams: number;
+}
+const edgeVoicePool = new Map<string, EdgeVoiceEntry>();
+
+function evictEdgeVoiceEntry(voice: string, entry: EdgeVoiceEntry) {
+  if (edgeVoicePool.get(voice) === entry) {
+    edgeVoicePool.delete(voice);
+  }
+  try {
+    entry.tts.close();
+  } catch {
+    // Ignore socket close error
+  }
+}
+
+export function xmlEscape(input: string): string {
+  return input
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+async function synthesizeWithEdgeTtsOnce(
+  voice: "my-MM-ThihaNeural" | "my-MM-NilarNeural",
+  cleanText: string,
+  rateVal: number
+): Promise<Buffer> {
+  return withEdgeTtsSlot(async () => {
+    let entry = edgeVoicePool.get(voice);
+    if (!entry) {
+      entry = {
+        tts: new MsEdgeTTS({
+          connectionTimeoutMs: 10_000,
+          synthesisTimeoutMs: EDGE_TTS_TIMEOUT_MS,
+        }),
+        initPromise: null,
+        activeStreams: 0,
+      };
+      edgeVoicePool.set(voice, entry);
+    }
+
+    if (!entry.initPromise) {
+      entry.initPromise = entry.tts
+        .setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3)
+        .finally(() => {
+          if (entry) entry.initPromise = null;
+        });
+    }
+
+    try {
+      await entry.initPromise;
+    } catch (initErr) {
+      evictEdgeVoiceEntry(voice, entry);
+      throw initErr;
+    }
+
+    entry.activeStreams++;
+    const rateStr = `${rateVal >= 0 ? "+" : ""}${rateVal}%`;
+    const chunks: Buffer[] = [];
+    try {
+      const { audioStream } = entry.tts.toStream(xmlEscape(cleanText), {
+        rate: rateStr,
+      });
+      const audioBuffer = await new Promise<Buffer>((resolve, reject) => {
+        let settled = false;
+        const finishErr = (err: unknown) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          try {
+            audioStream.destroy();
+          } catch {
+            // ignore
+          }
+          reject(err instanceof Error ? err : new Error(String(err)));
+        };
+
+        const timer = setTimeout(() => {
+          finishErr(new Error("Edge TTS timed out after 30s"));
+        }, EDGE_TTS_TIMEOUT_MS);
+
+        audioStream.on("data", (chunk: Buffer | Uint8Array) => {
+          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        });
+        audioStream.once("end", () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          const buf = Buffer.concat(chunks);
+          if (buf.length === 0) {
+            reject(new Error("Edge TTS returned empty audio stream"));
+          } else {
+            resolve(buf);
+          }
+        });
+        audioStream.once("error", finishErr);
+      });
+      return audioBuffer;
+    } catch (streamErr) {
+      evictEdgeVoiceEntry(voice, entry);
+      throw streamErr;
+    } finally {
+      entry.activeStreams = Math.max(0, entry.activeStreams - 1);
+    }
+  });
+}
+
+async function synthesizeWithEdgeTtsWithRetry(
+  voice: "my-MM-ThihaNeural" | "my-MM-NilarNeural",
+  cleanText: string,
+  rateVal: number
+): Promise<Buffer> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= EDGE_TTS_RETRIES; attempt++) {
+    try {
+      return await synthesizeWithEdgeTtsOnce(voice, cleanText, rateVal);
+    } catch (err) {
+      lastErr = err;
+      console.warn(
+        `[edge-tts] Attempt ${attempt + 1}/${EDGE_TTS_RETRIES + 1} failed for ${voice}:`,
+        err instanceof Error ? err.message : err
+      );
+      if (attempt < EDGE_TTS_RETRIES) {
+        await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+      }
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
+}
+
+export const handleRecapTtsRequest: express.RequestHandler = async (req, res) => {
+  const responder = createProgressResponder(req, res);
+  const { text, voicePersona, shortPauses, ratePercent } = req.body || {};
+  const cleanText = String(text || "").replace(/\s+/g, " ").trim().slice(0, 5000);
+  if (!cleanText) {
+    return responder.sendError(400, {
+      error: "Text is required for TTS synthesis.",
+    });
+  }
+
+  const rateVal = Math.max(-50, Math.min(100, Math.round(Number(ratePercent) || 0)));
+  const isFemale = String(voicePersona || "").toLowerCase().includes("nilar");
+  const voice: "my-MM-NilarNeural" | "my-MM-ThihaNeural" = isFemale
+    ? "my-MM-NilarNeural"
+    : "my-MM-ThihaNeural";
+
+  // 1. Primary: Microsoft Edge Neural TTS (48 kbps CBR MP3 -> duration = bytes / 6000)
+  let edgeFailureReason = "";
+  try {
+    const mp3Buffer = await synthesizeWithEdgeTtsWithRetry(voice, cleanText, rateVal);
+    const rawDurationSec = Number((mp3Buffer.length / 6000).toFixed(2));
+    const effectiveDurationSec = shortPauses
+      ? Number(Math.max(0.4, rawDurationSec).toFixed(2))
+      : rawDurationSec;
+
+    return responder.sendResult({
+      audioDataUrl: `data:audio/mpeg;base64,${mp3Buffer.toString("base64")}`,
+      durationSeconds: effectiveDurationSec,
+      rawDurationSeconds: rawDurationSec,
+      voiceUsed: voice,
+      engine: "edge",
+    });
+  } catch (edgeErr: unknown) {
+    edgeFailureReason =
+      edgeErr instanceof Error ? edgeErr.message : String(edgeErr || "Edge TTS failed");
+    console.warn("[tts] Edge TTS failed after retries, falling back to Gemini TTS:", edgeFailureReason);
+    responder.onProgress({
+      stage: "tts_fallback",
+      message: "Edge TTS temporarily unavailable — falling back to Gemini TTS...",
+    });
+  }
+
+  // 2. Fallback: Gemini TTS (through quota-safe wrapper)
+  try {
+    const paceCue =
+      rateVal >= 15
+        ? " with brisk, energetic, faster-paced storytelling delivery"
+        : rateVal >= 5
+        ? " with crisp, concise pacing"
+        : "";
+
+    // Map my-MM-ThihaNeural (Male Narrator) -> Charon, my-MM-NilarNeural (Female Narrator) -> Kore
+    const prebuiltVoice = isFemale ? "Kore" : "Charon";
+    const narratorStyle = isFemale
+      ? `Fluent, expressive Burmese female movie recap narrator with crisp articulation and engaging storytelling rhythm${paceCue}`
+      : `Deep, engaging Burmese male movie recap narrator with steady cinematic pacing and clear articulation${paceCue}`;
+
+    const response = await callGeminiWithQuota({
+      model: GEMINI_MODELS.TTS,
+      contextLabel: "tts",
+      estimatedInputTokens: estimateInputTokens({
+        text: `${cleanText} ${narratorStyle}`,
+      }),
+      onProgress: responder.onProgress,
+      invoke: async () =>
+        ttsAi.models.generateContent({
+          model: GEMINI_MODELS.TTS,
+          contents: [
+            {
+              role: "user",
+              parts: [
+                {
+                  text: cleanText,
+                  speechMetadata: {
+                    style: narratorStyle,
+                  },
+                } as Record<string, unknown>,
+              ],
+            },
+          ],
+          config: {
+            responseModalities: ["AUDIO"],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: prebuiltVoice },
+              },
+            },
+          },
+        }),
+    });
+
+    const base64Audio =
+      response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+    if (!base64Audio) {
+      return responder.sendError(500, {
+        error: `Edge TTS failed (${edgeFailureReason}) and Gemini TTS returned no audio data.`,
+        errorMm: `Edge TTS မအောင်မြင်ပါ (${edgeFailureReason}) နှင့် Gemini TTS မှ အသံဒေတာ မရရှိပါ။`,
+      });
+    }
+
+    // Unary response from gemini-3.8-flash-lite-tts is a 24kHz mono 16-bit WAV file (44-byte RIFF header)
+    const wavBuffer = Buffer.from(base64Audio, "base64");
+    const pcmBytes = Math.max(0, wavBuffer.length - 44);
+    const rawDurationSec = Number((pcmBytes / (24000 * 2)).toFixed(2));
+    const effectiveDurationSec = shortPauses
+      ? Number(Math.max(0.4, rawDurationSec).toFixed(2))
+      : rawDurationSec;
+
+    return responder.sendResult({
+      audioDataUrl: `data:audio/wav;base64,${base64Audio}`,
+      durationSeconds: effectiveDurationSec,
+      rawDurationSeconds: rawDurationSec,
+      voiceUsed: voice,
+      engine: "gemini",
+    });
+  } catch (error: unknown) {
+    if (
+      error instanceof DailyQuotaExhaustedError ||
+      isDailyQuotaExhausted(error)
+    ) {
+      const geminiDetail = error instanceof Error ? error.message : String(error);
+      return responder.sendError(429, {
+        status: 429,
+        code: "DAILY_QUOTA_EXCEEDED",
+        error: `Edge TTS failed (${edgeFailureReason}) and Gemini TTS daily quota (10 requests/day) is used up. Check limits at https://ai.dev/rate-limit or try again later.`,
+        errorMm: `Edge TTS အသံထုတ်လုပ်မှု မအောင်မြင်ပါ (${edgeFailureReason}) နှင့် Gemini TTS နေ့စဉ် Quota (တစ်ရက် ၁၀ ကြိမ်) ကုန်သွားပါပြီ။ https://ai.dev/rate-limit တွင် စစ်ဆေးပါ (သို့) ခဏအကြာ ထပ်မံကြိုးစားပါ။`,
+        detail: `Edge TTS: ${edgeFailureReason} | Gemini TTS: ${geminiDetail}`,
+        rateLimitUrl: "https://ai.dev/rate-limit",
+      });
+    }
+
+    const friendly = formatFriendlyGeminiError(error, "tts");
+    return responder.sendError(friendly.status, {
+      ...friendly,
+      error: `Edge TTS failed (${edgeFailureReason}) and Gemini fallback failed: ${friendly.error}`,
+      errorMm: `Edge TTS မအောင်မြင်ပါ (${edgeFailureReason}) နှင့် Gemini အရန်စနစ်ပါ မအောင်မြင်ပါ: ${friendly.errorMm}`,
+    });
+  }
+};
 
 async function startServer() {
   const app = express();
@@ -794,92 +1094,8 @@ ${JSON.stringify(
     }
   });
 
-  // 5. Burmese Narrator TTS Voice Synthesis (using configurable GEMINI_MODELS.TTS)
-  app.post("/api/recap/tts", async (req, res) => {
-    const responder = createProgressResponder(req, res);
-    try {
-      const { text, voicePersona, shortPauses, ratePercent } = req.body;
-      const cleanText = String(text || "").replace(/\s+/g, " ").trim();
-      if (!cleanText) {
-        return responder.sendError(400, {
-          error: "Text is required for TTS synthesis.",
-        });
-      }
-
-      const rateVal = Number(ratePercent) || 0;
-      const paceCue =
-        rateVal >= 15
-          ? " with brisk, energetic, faster-paced storytelling delivery"
-          : rateVal >= 5
-          ? " with crisp, concise pacing"
-          : "";
-
-      // Map my-MM-ThihaNeural (Male Narrator) -> Charon, my-MM-NilarNeural (Female Narrator) -> Kore
-      const isFemale = String(voicePersona || "").toLowerCase().includes("nilar");
-      const prebuiltVoice = isFemale ? "Kore" : "Charon";
-      const narratorStyle = isFemale
-        ? `Fluent, expressive Burmese female movie recap narrator with crisp articulation and engaging storytelling rhythm${paceCue}`
-        : `Deep, engaging Burmese male movie recap narrator with steady cinematic pacing and clear articulation${paceCue}`;
-
-      const response = await callGeminiWithQuota({
-        model: GEMINI_MODELS.TTS,
-        contextLabel: "tts",
-        estimatedInputTokens: estimateInputTokens({
-          text: `${cleanText} ${narratorStyle}`,
-        }),
-        onProgress: responder.onProgress,
-        invoke: async () =>
-          ttsAi.models.generateContent({
-            model: GEMINI_MODELS.TTS,
-            contents: [
-              {
-                role: "user",
-                parts: [
-                  {
-                    text: cleanText,
-                    speechMetadata: {
-                      style: narratorStyle,
-                    },
-                  } as Record<string, unknown>,
-                ],
-              },
-            ],
-            config: {
-              responseModalities: ["AUDIO"],
-              speechConfig: {
-                voiceConfig: {
-                  prebuiltVoiceConfig: { voiceName: prebuiltVoice },
-                },
-              },
-            },
-          }),
-      });
-
-      const base64Audio =
-        response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-      if (!base64Audio) {
-        return responder.sendError(500, { error: "TTS returned no audio data." });
-      }
-
-      // Unary response from gemini-3.8-flash-lite-tts is a 24kHz mono 16-bit WAV file (44-byte RIFF header)
-      const wavBuffer = Buffer.from(base64Audio, "base64");
-      const pcmBytes = Math.max(0, wavBuffer.length - 44);
-      const rawDurationSec = Number((pcmBytes / (24000 * 2)).toFixed(2));
-      const effectiveDurationSec = shortPauses
-        ? Number(Math.max(0.4, rawDurationSec).toFixed(2))
-        : rawDurationSec;
-
-      return responder.sendResult({
-        audioDataUrl: `data:audio/wav;base64,${base64Audio}`,
-        durationSeconds: effectiveDurationSec,
-        rawDurationSeconds: rawDurationSec,
-        voiceUsed: voicePersona || "my-MM-ThihaNeural",
-      });
-    } catch (error: unknown) {
-      const friendly = formatFriendlyGeminiError(error, "tts");
-      return responder.sendError(friendly.status, friendly);
-    }
-  });
+  // 5. Burmese Narrator TTS Voice Synthesis (Primary: Microsoft Edge Neural TTS, Fallback: Gemini TTS)
+  app.post("/api/recap/tts", handleRecapTtsRequest);
 
   // 6. Veo 3 Video Generation from Text — Step 1: Start Operation
   app.post("/api/recap/veo-start", async (req, res) => {
@@ -1782,4 +1998,6 @@ Speak naturally, concisely, and warmly in English and Burmese (မြန်မ�
   });
 }
 
-startServer();
+if (!process.env.DISABLE_AUTO_LISTEN) {
+  startServer();
+}

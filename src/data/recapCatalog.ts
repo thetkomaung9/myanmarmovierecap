@@ -35,6 +35,7 @@ export interface MovieRecapProject {
   recapDurationMinutes: number;
   episodeCount: number;
   voicePersona: EdgeVoiceId;
+  ttsEngine?: 'edge' | 'gemini';
   edgeRatePercent: number;
   maxVideoSpeed: number;
   maxVideoSlow: number;
