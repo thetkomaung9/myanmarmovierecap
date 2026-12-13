@@ -896,6 +896,20 @@ export const VideoExportAndVeoModal: React.FC<VideoExportAndVeoModalProps> = ({
         return Math.max(0.75, Math.min(2.4, desiredGain, peakCeilingGain));
       };
 
+      // SYNC FIX: decode every narration clip BEFORE recording starts, so no
+      // per-scene fetch/decode latency gets recorded between picture and voice.
+      setRenderStageText('STEP 2/3 · Preparing Burmese narration audio for exact sync...');
+      const preDecodedNarration = new Map<AtomicSyncUnit['id'], AudioBuffer>();
+      for (const u of workingUnits) {
+        if (!u.audioDataUrl) continue;
+        try {
+          const ab = await (await fetch(u.audioDataUrl)).arrayBuffer();
+          preDecodedNarration.set(u.id, await audioCtx.decodeAudioData(ab));
+        } catch {
+          // a clip that cannot be decoded renders silently
+        }
+      }
+
       const canvasStream = canvas.captureStream(30);
       const combinedStream = new MediaStream([
         ...canvasStream.getVideoTracks(),
@@ -1211,21 +1225,23 @@ export const VideoExportAndVeoModal: React.FC<VideoExportAndVeoModalProps> = ({
         const unitSceneVideo = sceneVideoMap.get(unit.id) || null;
         const unitImage = sceneImgMap.get(unit.id) || null;
 
-        if (unitSceneVideo) {
-          if (sourceVideoEl) sourceVideoEl.pause();
-          unitSceneVideo.currentTime = 0;
-          await unitSceneVideo.play().catch(() => {});
-        } else if (!unitImage && sourceVideoEl) {
-          await seekSourceVideo(unit.video_start, unit.speedFactor);
-        } else if (sourceVideoEl) {
-          sourceVideoEl.pause();
-        }
-
         const rateBoostMult = 1 + (unit.ttsRatePercent || 0) / 100;
+        const narrationBuf = preDecodedNarration.get(unit.id) || null;
         let segmentDurationSec =
           exportDurationPerUnitCap === 'fast_preview'
             ? Math.min(2.0, unit.ttsDuration || 2.0)
             : Math.max(1.2, unit.ttsDuration || 4.0);
+        if (narrationBuf && exportDurationPerUnitCap === 'full') {
+          // SYNC FIX: scene length = the REAL decoded voice length (not an estimate)
+          segmentDurationSec =
+            narrationBuf.duration / rateBoostMult + (project.overlays.shortPauses ? 0.18 : 0.45);
+        }
+        // SYNC FIX: play this scene's source window in exactly the narration time
+        const sceneWindowSec = Math.max(0.3, (unit.video_end ?? 0) - (unit.video_start ?? 0));
+        const exactSceneSpeed = Math.max(
+          0.5,
+          Math.min(2.0, sceneWindowSec / Math.max(0.3, segmentDurationSec))
+        );
 
         // Duck original audio to 10% while narrator speaks (if ducking enabled)
         if (origAudioGain) {
@@ -1236,30 +1252,26 @@ export const VideoExportAndVeoModal: React.FC<VideoExportAndVeoModalProps> = ({
           );
         }
 
-        if (unit.audioDataUrl) {
-          try {
-            const resp = await fetch(unit.audioDataUrl);
-            const arrayBuf = await resp.arrayBuffer();
-            const audioBuf = await audioCtx.decodeAudioData(arrayBuf);
+        if (unitSceneVideo) {
+          if (sourceVideoEl) sourceVideoEl.pause();
+          unitSceneVideo.currentTime = 0;
+          await unitSceneVideo.play().catch(() => {});
+        } else if (!unitImage && sourceVideoEl) {
+          await seekSourceVideo(unit.video_start, exactSceneSpeed);
+        } else if (sourceVideoEl) {
+          sourceVideoEl.pause();
+        }
 
-            // -14 LUFS loudness normalization gain per speech clip
-            const normGainNode = audioCtx.createGain();
-            normGainNode.gain.value = computeLoudnessGainForBuffer(audioBuf);
-            normGainNode.connect(narrationGain);
-
-            const srcNode = audioCtx.createBufferSource();
-            srcNode.buffer = audioBuf;
-            srcNode.playbackRate.value = rateBoostMult;
-            srcNode.connect(normGainNode);
-            srcNode.start();
-            if (exportDurationPerUnitCap === 'full') {
-              const effectivePlayDur = audioBuf.duration / rateBoostMult;
-              segmentDurationSec =
-                effectivePlayDur + (project.overlays.shortPauses ? 0.18 : 0.45);
-            }
-          } catch {
-            // Continue visual frame rendering if audio decode fails
-          }
+        // SYNC FIX: start the voice at the same moment the picture starts moving
+        if (narrationBuf) {
+          const normGainNode = audioCtx.createGain();
+          normGainNode.gain.value = computeLoudnessGainForBuffer(narrationBuf);
+          normGainNode.connect(narrationGain);
+          const srcNode = audioCtx.createBufferSource();
+          srcNode.buffer = narrationBuf;
+          srcNode.playbackRate.value = rateBoostMult;
+          srcNode.connect(normGainNode);
+          srcNode.start();
         }
 
         const totalFramesForUnit = Math.max(15, Math.round(segmentDurationSec * 30));
@@ -1294,10 +1306,24 @@ export const VideoExportAndVeoModal: React.FC<VideoExportAndVeoModalProps> = ({
           ? sourceVideoEl!.videoHeight
           : bgImg?.naturalHeight || height;
 
-        for (let f = 0; f < totalFramesForUnit; f++) {
+        const unitDurMs = segmentDurationSec * 1000;
+        void totalFramesForUnit;
+        for (let f = 0; ; f++) {
           if (cancelRenderRef.current) break;
-
-          const progressInUnit = f / totalFramesForUnit;
+          // SYNC FIX: scene ends by wall-clock time (same clock the voice uses),
+          // not by frame count, so a throttled tab can never push picture behind voice.
+          const elapsedMs = performance.now() - unitStartPerf;
+          if (elapsedMs >= unitDurMs) break;
+          const progressInUnit = Math.min(0.999, elapsedMs / unitDurMs);
+          // SYNC FIX: never let the source video run into the NEXT scene's footage
+          if (
+            hasVideoFrame &&
+            sourceVideoEl &&
+            !sourceVideoEl.paused &&
+            sourceVideoEl.currentTime >= unit.video_end - 0.02
+          ) {
+            sourceVideoEl.pause();
+          }
 
           // 1. Clear & Background Fill
           ctx.fillStyle = '#07090E';
@@ -1358,14 +1384,15 @@ export const VideoExportAndVeoModal: React.FC<VideoExportAndVeoModalProps> = ({
             );
           }
 
-          // Drift-corrected 33.33ms frame wait
-          const targetElapsed = ((f + 1) * 1000) / 30;
-          const remainingMs = Math.max(
-            0,
-            unitStartPerf + targetElapsed - performance.now()
+          // Wait until the next 30fps frame boundary (time-based, drift-free)
+          const sinceStartMs = performance.now() - unitStartPerf;
+          const frameMs = 1000 / 30;
+          const waitMs = Math.min(
+            unitDurMs - sinceStartMs,
+            (Math.floor(sinceStartMs / frameMs) + 1) * frameMs - sinceStartMs
           );
-          if (remainingMs > 1) {
-            await new Promise((r) => window.setTimeout(r, remainingMs));
+          if (waitMs > 1) {
+            await new Promise((r) => window.setTimeout(r, waitMs));
           }
         }
 

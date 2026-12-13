@@ -125,6 +125,8 @@ export async function convertWebmToMp4(
       '30',
       '-pix_fmt',
       'yuv420p',
+      '-af',
+      'aresample=async=1:first_pts=0',
       '-c:a',
       'aac',
       '-b:a',
