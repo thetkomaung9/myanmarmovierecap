@@ -41,6 +41,12 @@ import {
   selectRecapUnitsForTargetDuration,
 } from '../utils/smartSyncEngine';
 import { synthesizeUnitTtsWithFitCheck } from '../utils/ttsAutoFit';
+import {
+  ApiErrorPayload,
+  extractApiErrorPayload,
+  extractRateLimitUrl,
+  fetchWithProgress,
+} from '../utils/streamApiCall';
 
 export type JobInputTab = 'link' | 'upload' | 'srt' | 'script';
 export type JobMode = 'recap' | 'translate' | 'script';
@@ -83,6 +89,7 @@ interface BilingualError {
   en: string;
   mm: string;
   detail?: string;
+  rateLimitUrl?: string;
 }
 
 const PIPELINE_STEPS: Array<{
@@ -156,7 +163,11 @@ function extractClientYoutubeId(rawUrl: string): string | null {
   return null;
 }
 
-function toBilingualError(err: unknown, payload?: Record<string, unknown>): BilingualError {
+function toBilingualError(
+  err: unknown,
+  explicitPayload?: Record<string, unknown>
+): BilingualError {
+  const payload = (explicitPayload as ApiErrorPayload | undefined) || extractApiErrorPayload(err);
   if (payload && typeof payload.error === 'string') {
     return {
       code: typeof payload.code === 'string' ? payload.code : undefined,
@@ -169,16 +180,27 @@ function toBilingualError(err: unknown, payload?: Record<string, unknown>): Bili
         typeof payload.detail === 'string' && payload.detail
           ? payload.detail
           : undefined,
+      rateLimitUrl: extractRateLimitUrl(payload, payload.error),
     };
   }
   const msg = err instanceof Error ? err.message : 'Unexpected processing error occurred.';
   const lower = msg.toLowerCase();
+  if (lower.includes('daily') && (lower.includes('quota') || lower.includes('429'))) {
+    return {
+      code: 'DAILY_QUOTA_EXCEEDED',
+      en: 'Daily Gemini Free Tier quota is exhausted for today. Check https://ai.dev/rate-limit or switch to a billing key.',
+      mm: 'ယနေ့အတွက် Gemini Free Tier နေ့စဉ် Quota ကုန်သွားပါပြီ။ https://ai.dev/rate-limit တွင် စစ်ဆေးပါ။',
+      detail: msg,
+      rateLimitUrl: 'https://ai.dev/rate-limit',
+    };
+  }
   if (lower.includes('429') || lower.includes('quota') || lower.includes('rate')) {
     return {
       code: 'QUOTA_EXCEEDED',
       en: 'Gemini API quota exceeded or rate-limited. Please wait a moment and retry.',
       mm: 'Gemini API အသုံးပြုခွင့် ကန့်သတ်ချက် ပြည့်သွားပါသည်။ ခဏစောင့်ပြီး Retry နှိပ်ပါ။',
       detail: msg,
+      rateLimitUrl: extractRateLimitUrl(payload, msg),
     };
   }
   if (lower.includes('timeout') || lower.includes('timed out')) {
@@ -213,6 +235,32 @@ function toBilingualError(err: unknown, payload?: Record<string, unknown>): Bili
     mm: 'ဗီဒီယို စိစစ်ရာတွင် အမှားအယွင်း ဖြစ်ပွားခဲ့ပါသည်။ Retry နှိပ်၍ ထပ်မံကြိုးစားပါ။',
     detail: msg,
   };
+}
+
+async function probeLocalVideoDurationSec(file: File): Promise<number | null> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const video = document.createElement('video');
+    video.preload = 'metadata';
+    let settled = false;
+    const finish = (dur: number | null) => {
+      if (settled) return;
+      settled = true;
+      URL.revokeObjectURL(url);
+      resolve(dur);
+    };
+    const timer = window.setTimeout(() => finish(null), 3000);
+    video.onloadedmetadata = () => {
+      window.clearTimeout(timer);
+      const d = Number(video.duration);
+      finish(Number.isFinite(d) && d > 0 ? Math.round(d) : null);
+    };
+    video.onerror = () => {
+      window.clearTimeout(timer);
+      finish(null);
+    };
+    video.src = url;
+  });
 }
 
 async function captureVideoThumbnail(file: File): Promise<string> {
@@ -494,20 +542,20 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
     try {
       let audioUrl = scene.previewAudioUrl;
       if (!audioUrl) {
-        const res = await fetch('/api/recap/tts', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            text: cleanText,
-            voicePersona,
-            shortPauses: true,
-            ratePercent: 5,
-          }),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          throw toBilingualError(new Error(data.error || 'TTS failed'), data);
-        }
+        const data = await fetchWithProgress<{ audioDataUrl?: string }>(
+          '/api/recap/tts',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              text: cleanText,
+              voicePersona,
+              shortPauses: true,
+              ratePercent: 5,
+            }),
+          },
+          (msg) => setProgressDetail(msg)
+        );
         audioUrl = String(data.audioDataUrl || '');
         if (audioUrl) {
           setScriptScenes((prev) =>
@@ -595,18 +643,18 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
         reader.readAsDataURL(file);
       });
 
-      const res = await fetch('/api/recap/transcribe', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          base64Audio,
-          mimeType: file.type || 'audio/mp3',
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw toBilingualError(new Error(data.error || 'Transcription failed'), data);
-      }
+      const data = await fetchWithProgress<{ transcriptText?: string }>(
+        '/api/recap/transcribe',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            base64Audio,
+            mimeType: file.type || 'audio/mp3',
+          }),
+        },
+        (msg) => setProgressDetail(msg)
+      );
       if (data.transcriptText) {
         setRawTranscript(data.transcriptText);
         if (!englishTitle) {
@@ -872,17 +920,19 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
           setProgressDetail(
             `Polishing spelling & spoken flow across ${preparedScenes.length} script scenes...`
           );
-          const polRes = await fetch('/api/recap/polish-script', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              scenes: preparedScenes.map((s) => ({ id: s.id, text: s.text })),
-            }),
-          });
-          const polData = await polRes.json();
-          if (!polRes.ok) {
-            throw { __bilingual: toBilingualError(new Error(polData.error), polData) };
-          }
+          const polData = await fetchWithProgress<{
+            items?: Array<{ id: number; text: string }>;
+          }>(
+            '/api/recap/polish-script',
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                scenes: preparedScenes.map((s) => ({ id: s.id, text: s.text })),
+              }),
+            },
+            (msg) => setProgressDetail(msg)
+          );
           const polMap = new Map<number, string>();
           for (const item of polData.items || []) {
             polMap.set(Number(item.id), String(item.text || '').trim());
@@ -905,19 +955,26 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
         if (scriptVisualSource === 'video') {
           if (usingScriptYoutube) {
             setProgressDetail('Analyzing YouTube video moments for your script...');
-            const res = await fetch('/api/recap/analyze-youtube', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                youtubeUrl: youtubeUrl.trim(),
-                mode: 'translate',
-                targetMinutes: 10,
-              }),
-            });
-            const data = await res.json();
-            if (!res.ok) {
-              throw { __bilingual: toBilingualError(null, data) };
-            }
+            const data = await fetchWithProgress<{
+              segments?: Array<{ id: number; start: number; end: number; text: string }>;
+              englishTitle?: string;
+              myanmarTitle?: string;
+              category?: string;
+              sourceDurationMinutes?: number;
+              thumbnailUrl?: string;
+            }>(
+              '/api/recap/analyze-youtube',
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  youtubeUrl: youtubeUrl.trim(),
+                  mode: 'translate',
+                  targetMinutes: 10,
+                }),
+              },
+              (msg) => setProgressDetail(msg)
+            );
             setStepState('fetching', 'done');
             setStepState('transcribing', 'done');
             analyzedVideoSegments = data.segments || [];
@@ -931,24 +988,33 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
             resolvedThumbnail = data.thumbnailUrl || INITIAL_RECAP_CATALOG[0].thumbnailUrl;
           } else if (usingScriptUploadVideo && uploadedVideoFile) {
             attachedFileForStudio = uploadedVideoFile;
+            const probedDur = await probeLocalVideoDurationSec(uploadedVideoFile);
             setProgressDetail(
               `Uploading ${(uploadedVideoFile.size / 1048576).toFixed(1)} MB video to Gemini Files API...`
             );
-            const res = await fetch('/api/recap/upload-video', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/octet-stream',
-                'x-file-name': encodeURIComponent(uploadedVideoFile.name),
-                'x-mime-type': uploadedVideoFile.type || 'video/mp4',
-                'x-mode': 'translate',
-                'x-target-minutes': '10',
+            const uploadHeaders: Record<string, string> = {
+              'Content-Type': 'application/octet-stream',
+              'x-file-name': encodeURIComponent(uploadedVideoFile.name),
+              'x-mime-type': uploadedVideoFile.type || 'video/mp4',
+              'x-mode': 'translate',
+              'x-target-minutes': '10',
+            };
+            if (probedDur) uploadHeaders['x-duration-sec'] = String(probedDur);
+
+            const data = await fetchWithProgress<{
+              segments?: Array<{ id: number; start: number; end: number; text: string }>;
+              englishTitle?: string;
+              myanmarTitle?: string;
+              sourceDurationMinutes?: number;
+            }>(
+              '/api/recap/upload-video',
+              {
+                method: 'POST',
+                headers: uploadHeaders,
+                body: uploadedVideoFile,
               },
-              body: uploadedVideoFile,
-            });
-            const data = await res.json();
-            if (!res.ok) {
-              throw { __bilingual: toBilingualError(null, data) };
-            }
+              (msg) => setProgressDetail(msg)
+            );
             setStepState('fetching', 'done');
             setStepState('transcribing', 'done');
             analyzedVideoSegments = data.segments || [];
@@ -967,27 +1033,34 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
             setProgressDetail(
               'Matching your script lines to the best video moments & pinned timestamps...'
             );
-            const matchRes = await fetch('/api/recap/match-script-video', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                scriptScenes: preparedScenes.map((s) => ({
-                  id: s.id,
-                  text: s.text,
-                  startPinnedSec: s.pinnedSec,
-                })),
-                videoSegments: analyzedVideoSegments,
-                totalDurationSec: resolvedSourceMinutes * 60,
-              }),
-            });
-            if (matchRes.ok) {
-              const matchData = await matchRes.json();
+            try {
+              const matchData = await fetchWithProgress<{
+                matches?: Array<{ id: number; start: number; end: number }>;
+              }>(
+                '/api/recap/match-script-video',
+                {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    scriptScenes: preparedScenes.map((s) => ({
+                      id: s.id,
+                      text: s.text,
+                      startPinnedSec: s.pinnedSec,
+                    })),
+                    videoSegments: analyzedVideoSegments,
+                    totalDurationSec: resolvedSourceMinutes * 60,
+                  }),
+                },
+                (msg) => setProgressDetail(msg)
+              );
               for (const m of matchData.matches || []) {
                 matchedWindows.set(Number(m.id), {
                   start: Number(m.start),
                   end: Number(m.end),
                 });
               }
+            } catch {
+              // Sequential fallback timing stays intact if matching endpoint fails transiently
             }
             setStepState('memory', 'done');
           } else {
@@ -1189,21 +1262,39 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
           );
         }, 1200);
 
-        const res = await fetch('/api/recap/analyze-youtube', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            youtubeUrl: youtubeUrl.trim(),
-            mode: effectiveJobMode,
-            targetMinutes: requestedMinutes,
-          }),
-        });
+        const data = await fetchWithProgress<{
+          englishTitle?: string;
+          myanmarTitle?: string;
+          category?: string;
+          myanmarCategory?: string;
+          director?: string;
+          originCountry?: string;
+          sourceDurationMinutes?: number;
+          effectiveTargetMinutes?: number;
+          thumbnailUrl?: string;
+          loglineEn?: string;
+          loglineMm?: string;
+          segments?: Array<{ id?: number; start?: number; end?: number; text?: string }>;
+        }>(
+          '/api/recap/analyze-youtube',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              youtubeUrl: youtubeUrl.trim(),
+              mode: effectiveJobMode,
+              targetMinutes: requestedMinutes,
+            }),
+          },
+          (msg) => {
+            window.clearTimeout(timer);
+            setStepState('fetching', 'done');
+            setStepState('transcribing', 'active');
+            currentStep = 'transcribing';
+            setProgressDetail(msg);
+          }
+        );
         window.clearTimeout(timer);
-
-        const data = await res.json();
-        if (!res.ok) {
-          throw { __bilingual: toBilingualError(null, data) };
-        }
 
         setStepState('fetching', 'done');
         setStepState('transcribing', 'done');
@@ -1242,6 +1333,7 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
         );
       } else if (inputTab === 'upload' && uploadedVideoFile) {
         attachedFileForStudio = uploadedVideoFile;
+        const probedDur = await probeLocalVideoDurationSec(uploadedVideoFile);
         setProgressDetail(
           `Uploading ${(uploadedVideoFile.size / 1048576).toFixed(1)} MB video to Gemini Files API...`
         );
@@ -1255,23 +1347,43 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
           );
         }, 2500);
 
-        const res = await fetch('/api/recap/upload-video', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/octet-stream',
-            'x-file-name': encodeURIComponent(uploadedVideoFile.name),
-            'x-mime-type': uploadedVideoFile.type || 'video/mp4',
-            'x-mode': effectiveJobMode,
-            'x-target-minutes': String(requestedMinutes),
-          },
-          body: uploadedVideoFile,
-        });
-        window.clearTimeout(waitTimer);
+        const uploadHeaders: Record<string, string> = {
+          'Content-Type': 'application/octet-stream',
+          'x-file-name': encodeURIComponent(uploadedVideoFile.name),
+          'x-mime-type': uploadedVideoFile.type || 'video/mp4',
+          'x-mode': effectiveJobMode,
+          'x-target-minutes': String(requestedMinutes),
+        };
+        if (probedDur) uploadHeaders['x-duration-sec'] = String(probedDur);
 
-        const data = await res.json();
-        if (!res.ok) {
-          throw { __bilingual: toBilingualError(null, data) };
-        }
+        const data = await fetchWithProgress<{
+          englishTitle?: string;
+          myanmarTitle?: string;
+          category?: string;
+          myanmarCategory?: string;
+          director?: string;
+          originCountry?: string;
+          sourceDurationMinutes?: number;
+          effectiveTargetMinutes?: number;
+          loglineEn?: string;
+          loglineMm?: string;
+          segments?: Array<{ id?: number; start?: number; end?: number; text?: string }>;
+        }>(
+          '/api/recap/upload-video',
+          {
+            method: 'POST',
+            headers: uploadHeaders,
+            body: uploadedVideoFile,
+          },
+          (msg) => {
+            window.clearTimeout(waitTimer);
+            setStepState('fetching', 'done');
+            setStepState('transcribing', 'active');
+            currentStep = 'transcribing';
+            setProgressDetail(msg);
+          }
+        );
+        window.clearTimeout(waitTimer);
 
         setStepState('fetching', 'done');
         setStepState('transcribing', 'done');
@@ -1370,19 +1482,19 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
         unresolved: [],
       };
 
-      const ctxRes = await fetch('/api/recap/story-context', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          movieTitle: resolvedTitleEn,
-          units: workingUnits.slice(0, 80),
-          existingMemory: finalMemory,
-        }),
-      });
-      const ctxData = await ctxRes.json();
-      if (!ctxRes.ok) {
-        throw { __bilingual: toBilingualError(new Error(ctxData.error), ctxData) };
-      }
+      const ctxData = await fetchWithProgress<{ memory?: StoryContextMemory }>(
+        '/api/recap/story-context',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            movieTitle: resolvedTitleEn,
+            units: workingUnits.slice(0, 80),
+            existingMemory: finalMemory,
+          }),
+        },
+        (msg) => setProgressDetail(msg)
+      );
       if (ctxData.memory) {
         finalMemory = ctxData.memory;
       }
@@ -1408,23 +1520,25 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
               )}/${workingUnits.length} lines)...`
         );
 
-        const trRes = await fetch('/api/recap/translate-batch', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            current: batch,
-            storyContext: finalMemory,
-            previousContext: i > 0 ? workingUnits.slice(Math.max(0, i - 3), i) : [],
-            nextContext: workingUnits.slice(i + batchSize, i + batchSize + 3),
-            mode: effectiveJobMode,
-            targetMinutes: effectiveTargetMinutes,
-            edgeRatePercent: 5,
-          }),
-        });
-        const trData = await trRes.json();
-        if (!trRes.ok) {
-          throw { __bilingual: toBilingualError(new Error(trData.error), trData) };
-        }
+        const trData = await fetchWithProgress<{
+          items?: Array<{ id: number; translation: string }>;
+        }>(
+          '/api/recap/translate-batch',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              current: batch,
+              storyContext: finalMemory,
+              previousContext: i > 0 ? workingUnits.slice(Math.max(0, i - 3), i) : [],
+              nextContext: workingUnits.slice(i + batchSize, i + batchSize + 3),
+              mode: effectiveJobMode,
+              targetMinutes: effectiveTargetMinutes,
+              edgeRatePercent: 5,
+            }),
+          },
+          (msg) => setProgressDetail(msg)
+        );
         for (const item of trData.items || []) {
           translatedMap.set(Number(item.id), String(item.translation || '').trim());
         }
@@ -1475,15 +1589,15 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
               fitMap.set(unit.id, fitRes);
             }
           } catch (innerErr) {
-            const payload =
-              innerErr && typeof innerErr === 'object' && 'payload' in innerErr
-                ? (innerErr as { payload?: Record<string, unknown> }).payload
-                : undefined;
-            if (idx === 0 && payload) {
-              const maybeErr = toBilingualError(innerErr, payload);
-              if (maybeErr.code === 'QUOTA_EXCEEDED' || maybeErr.code === 'API_KEY_INVALID') {
-                throw { __bilingual: maybeErr };
-              }
+            const payload = extractApiErrorPayload(innerErr);
+            const maybeErr = toBilingualError(innerErr, payload);
+            if (
+              maybeErr.code === 'DAILY_QUOTA_EXCEEDED' ||
+              (idx === 0 &&
+                (maybeErr.code === 'QUOTA_EXCEEDED' ||
+                  maybeErr.code === 'API_KEY_INVALID'))
+            ) {
+              throw { __bilingual: maybeErr };
             }
             // Individual line TTS transient fallback keeps text ready
           }
@@ -2536,6 +2650,18 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                   <div className="text-xs text-[#FCA5A5] font-myanmar">
                     {bilingualError.mm}
                   </div>
+                  {bilingualError.rateLimitUrl && (
+                    <div>
+                      <a
+                        href={bilingualError.rateLimitUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#93C5FD] hover:text-white underline"
+                      >
+                        Check Gemini Free Tier Quota &amp; Limits: {bilingualError.rateLimitUrl} ↗
+                      </a>
+                    </div>
+                  )}
                   {bilingualError.detail && (
                     <div className="text-[11px] font-mono-tabular text-[#FDA4AF]/90 bg-[#271117] border border-[#5C232D] rounded-lg px-2.5 py-1.5 break-words">
                       Detail: {bilingualError.detail}

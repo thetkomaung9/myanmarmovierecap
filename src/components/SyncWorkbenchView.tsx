@@ -19,6 +19,11 @@ import {
   recalculateSmartSyncUnits,
 } from '../utils/smartSyncEngine';
 import { synthesizeUnitTtsWithFitCheck } from '../utils/ttsAutoFit';
+import {
+  extractApiErrorPayload,
+  extractRateLimitUrl,
+  fetchWithProgress,
+} from '../utils/streamApiCall';
 
 interface SyncWorkbenchViewProps {
   project: MovieRecapProject;
@@ -37,6 +42,7 @@ export const SyncWorkbenchView: React.FC<SyncWorkbenchViewProps> = ({
   const [isTranslatingAll, setIsTranslatingAll] = useState(false);
   const [synthesizingId, setSynthesizingId] = useState<number | null>(null);
   const [bannerMessage, setBannerMessage] = useState<string | null>(null);
+  const [bannerRateLimitUrl, setBannerRateLimitUrl] = useState<string | null>(null);
 
   const filteredUnits = useMemo(() => {
     const q = filterText.trim().toLowerCase();
@@ -110,17 +116,22 @@ export const SyncWorkbenchView: React.FC<SyncWorkbenchViewProps> = ({
     if (isAuditing) return;
     setIsAuditing(true);
     setBannerMessage(null);
+    setBannerRateLimitUrl(null);
     try {
-      const res = await fetch('/api/recap/audit-batch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          items: project.units,
-          storyContext: project.storyContext,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Audit request failed');
+      const data = await fetchWithProgress<{
+        auditedItems?: Array<{ id: number; translation: string; status: string; auditNote: string }>;
+      }>(
+        '/api/recap/audit-batch',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            items: project.units,
+            storyContext: project.storyContext,
+          }),
+        },
+        (msg) => setBannerMessage(msg)
+      );
 
       const auditMap = new Map<
         number,
@@ -155,9 +166,10 @@ export const SyncWorkbenchView: React.FC<SyncWorkbenchViewProps> = ({
         `Gemini Alignment Audit completed across ${project.units.length} atomic sync units.`
       );
     } catch (err: unknown) {
-      setBannerMessage(
-        err instanceof Error ? err.message : 'Failed to run alignment audit'
-      );
+      const payload = extractApiErrorPayload(err);
+      const msg = err instanceof Error ? err.message : 'Failed to run alignment audit';
+      setBannerMessage(typeof payload?.error === 'string' ? payload.error : msg);
+      setBannerRateLimitUrl(extractRateLimitUrl(payload, msg) || null);
     } finally {
       setIsAuditing(false);
     }
@@ -168,22 +180,27 @@ export const SyncWorkbenchView: React.FC<SyncWorkbenchViewProps> = ({
     if (isTranslatingAll) return;
     setIsTranslatingAll(true);
     setBannerMessage(null);
+    setBannerRateLimitUrl(null);
     try {
-      const res = await fetch('/api/recap/translate-batch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          current: project.units,
-          storyContext: project.storyContext,
-          previousContext: [],
-          nextContext: [],
-          mode: project.jobMode || 'recap',
-          targetMinutes: project.targetRecapMinutes,
-          edgeRatePercent: project.edgeRatePercent,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Batch translation failed');
+      const data = await fetchWithProgress<{
+        items?: Array<{ id: number; translation: string }>;
+      }>(
+        '/api/recap/translate-batch',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            current: project.units,
+            storyContext: project.storyContext,
+            previousContext: [],
+            nextContext: [],
+            mode: project.jobMode || 'recap',
+            targetMinutes: project.targetRecapMinutes,
+            edgeRatePercent: project.edgeRatePercent,
+          }),
+        },
+        (msg) => setBannerMessage(msg)
+      );
 
       const trMap = new Map<number, string>();
       for (const item of data.items || []) {
@@ -217,9 +234,10 @@ export const SyncWorkbenchView: React.FC<SyncWorkbenchViewProps> = ({
         `Translated ${project.units.length} atomic units within Burmese clip duration budgets.`
       );
     } catch (err: unknown) {
-      setBannerMessage(
-        err instanceof Error ? err.message : 'Batch translation failed'
-      );
+      const payload = extractApiErrorPayload(err);
+      const msg = err instanceof Error ? err.message : 'Batch translation failed';
+      setBannerMessage(typeof payload?.error === 'string' ? payload.error : msg);
+      setBannerRateLimitUrl(extractRateLimitUrl(payload, msg) || null);
     } finally {
       setIsTranslatingAll(false);
     }
@@ -364,10 +382,25 @@ export const SyncWorkbenchView: React.FC<SyncWorkbenchViewProps> = ({
       </div>
 
       {bannerMessage && (
-        <div className="border border-[#2B3548] bg-[#131926] rounded-lg px-4 py-3 text-xs text-[#E7EAF0] flex items-center justify-between">
-          <span>{bannerMessage}</span>
+        <div className="border border-[#2B3548] bg-[#131926] rounded-lg px-4 py-3 text-xs text-[#E7EAF0] flex flex-wrap items-center justify-between gap-2">
+          <div className="space-y-1">
+            <div>{bannerMessage}</div>
+            {bannerRateLimitUrl && (
+              <a
+                href={bannerRateLimitUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-block font-semibold text-[#93C5FD] hover:text-white underline"
+              >
+                Check Gemini Free Tier Quota &amp; Limits: {bannerRateLimitUrl} ↗
+              </a>
+            )}
+          </div>
           <button
-            onClick={() => setBannerMessage(null)}
+            onClick={() => {
+              setBannerMessage(null);
+              setBannerRateLimitUrl(null);
+            }}
             className="text-[#94A3B8] hover:text-white ml-4 cursor-pointer"
           >
             Dismiss

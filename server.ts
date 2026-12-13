@@ -24,6 +24,21 @@ import {
   startYoutubeSourceDownload,
 } from "./server/youtubeSourceDownloader.ts";
 import { registerStoryStudioRoutes } from "./server/storyStudioRoutes.ts";
+import { GEMINI_MODELS } from "./server/geminiModels.ts";
+import {
+  callGeminiJsonWithRetry,
+  callGeminiWithQuota,
+  createProgressResponder,
+  estimateInputTokens,
+  formatFriendlyGeminiError,
+  getGenAIClient,
+  getTtsGenAIClient,
+} from "./server/geminiCall.ts";
+import {
+  analyzeVideoWithLowResAndChunking,
+  parseIsoOrSecondsDuration,
+  probeYoutubeDurationSec,
+} from "./server/videoAnalysisHelper.ts";
 
 dotenv.config();
 
@@ -34,27 +49,7 @@ const execFileAsync = promisify(execFile);
 const DATA_DIR = path.join(__dirname, ".data");
 const PROJECTS_STORE_FILE = path.join(DATA_DIR, "projects.json");
 
-function getGenAIClient(): GoogleGenAI {
-  return new GoogleGenAI({
-    apiKey: process.env.GEMINI_API_KEY,
-    httpOptions: {
-      headers: {
-        "User-Agent": "aistudio-build",
-      },
-    },
-  });
-}
-
-// speechMetadata, speechConfig, and Live API require v1beta in @google/genai >= 3.0.0
-const ttsAi = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-  apiVersion: "v1beta",
-  httpOptions: {
-    headers: {
-      "User-Agent": "aistudio-build",
-    },
-  },
-});
+const ttsAi = getTtsGenAIClient();
 
 const liveAi = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
@@ -98,252 +93,6 @@ function extractYoutubeVideoId(rawUrl: string): string | null {
     return null;
   }
   return null;
-}
-
-class AIParseError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "AIParseError";
-  }
-}
-
-function stripJsonCodeFences(text: string): string {
-  const trimmed = String(text || "").trim();
-  const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
-  return fenced ? fenced[1].trim() : trimmed;
-}
-
-function parseJsonSafely<T>(rawText: string | undefined, contextLabel: string): T {
-  const cleaned = stripJsonCodeFences(rawText || "");
-  if (!cleaned) {
-    throw new AIParseError(`Empty JSON response from Gemini (${contextLabel}).`);
-  }
-  try {
-    return JSON.parse(cleaned) as T;
-  } catch (err: unknown) {
-    const parseMsg = err instanceof Error ? err.message : String(err);
-    throw new AIParseError(`Invalid JSON from Gemini (${contextLabel}): ${parseMsg}`);
-  }
-}
-
-function isRetryableGeminiError(error: unknown): boolean {
-  if (error instanceof AIParseError) return true;
-  const status = (error as { status?: number; code?: number })?.status;
-  if (status === 429 || status === 500 || status === 503 || status === 504) {
-    return true;
-  }
-  const raw = error instanceof Error ? error.message : String(error || "");
-  const lower = raw.toLowerCase();
-  if (/\b(429|500|503|504)\b/.test(lower)) return true;
-  return (
-    lower.includes("resource_exhausted") ||
-    lower.includes("quota") ||
-    lower.includes("rate limit") ||
-    lower.includes("overloaded") ||
-    lower.includes("service unavailable") ||
-    lower.includes("temporarily unavailable") ||
-    lower.includes("internal error") ||
-    lower.includes("internal server error") ||
-    lower.includes("timeout") ||
-    lower.includes("timed out") ||
-    lower.includes("deadline_exceeded") ||
-    lower.includes("etimedout") ||
-    lower.includes("econnreset") ||
-    lower.includes("socket hang up") ||
-    lower.includes("fetch failed") ||
-    lower.includes("invalid json") ||
-    lower.includes("unexpected token")
-  );
-}
-
-const GEMINI_RETRY_BACKOFF_MS = [2000, 5000, 10000];
-
-async function callGeminiJsonWithRetry<T>(
-  contextLabel: string,
-  invokeGemini: () => Promise<string | undefined>,
-  validateParsed?: (parsed: T) => boolean
-): Promise<T> {
-  let lastError: unknown;
-  for (let attempt = 0; attempt <= GEMINI_RETRY_BACKOFF_MS.length; attempt++) {
-    try {
-      const rawText = await invokeGemini();
-      const parsed = parseJsonSafely<T>(rawText, contextLabel);
-      if (validateParsed && !validateParsed(parsed)) {
-        throw new AIParseError(
-          `Incomplete JSON payload returned by Gemini (${contextLabel}).`
-        );
-      }
-      return parsed;
-    } catch (err: unknown) {
-      lastError = err;
-      const canRetry =
-        attempt < GEMINI_RETRY_BACKOFF_MS.length && isRetryableGeminiError(err);
-      console.error(
-        `[${contextLabel}] Attempt ${attempt + 1}/${GEMINI_RETRY_BACKOFF_MS.length + 1} failed:`,
-        err instanceof Error ? err.message : err
-      );
-      if (!canRetry) {
-        throw err;
-      }
-      const delayMs = GEMINI_RETRY_BACKOFF_MS[attempt];
-      await new Promise((resolve) => setTimeout(resolve, delayMs));
-    }
-  }
-  throw lastError;
-}
-
-function isRealVideoUnavailableError(raw: string): boolean {
-  const lower = raw.toLowerCase();
-  // Never treat transient upstream 503 / service unavailable as VIDEO_UNAVAILABLE
-  if (
-    /\b503\b/.test(lower) ||
-    lower.includes("service unavailable") ||
-    lower.includes("temporarily unavailable") ||
-    lower.includes("model is overloaded")
-  ) {
-    return false;
-  }
-
-  return (
-    /\b(video is private|private video|is private)\b/i.test(raw) ||
-    /\bage[- ]restricted\b/i.test(raw) ||
-    /\b(video|youtube|media|content|access)\b.{0,30}\b(restricted|unavailable|deleted|removed|blocked|not found)\b/i.test(
-      raw
-    ) ||
-    /\b(video unavailable|requested entity was not found|copyright claim|copyright strike)\b/i.test(
-      raw
-    ) ||
-    /\bcannot access\b|\bunable to (fetch|access) (the )?(youtube|video|url)\b/i.test(
-      raw
-    )
-  );
-}
-
-function formatFriendlyGeminiError(
-  error: unknown,
-  contextLabel = "GeminiAPI"
-): {
-  status: number;
-  code: string;
-  error: string;
-  errorMm: string;
-  detail: string;
-} {
-  console.error(`[${contextLabel}]`, error);
-  const raw =
-    error instanceof Error ? error.message : String(error || "Unknown error");
-  const lower = raw.toLowerCase();
-
-  if (
-    error instanceof AIParseError ||
-    error instanceof SyntaxError ||
-    lower.includes("invalid json") ||
-    lower.includes("unexpected token")
-  ) {
-    return {
-      status: 502,
-      code: "AI_PARSE_ERROR",
-      error:
-        "Gemini returned an incomplete or malformed JSON response after retries. Please click Retry.",
-      errorMm:
-        "Gemini ထံမှ ပြန်လာသော ဒေတာပုံစံ မှားယွင်းနေပါသည်။ Retry နှိပ်၍ ထပ်မံကြိုးစားကြည့်ပါ။",
-      detail: raw,
-    };
-  }
-
-  if (
-    /\b429\b/.test(lower) ||
-    lower.includes("resource_exhausted") ||
-    lower.includes("quota") ||
-    lower.includes("rate limit") ||
-    lower.includes("too many requests")
-  ) {
-    return {
-      status: 429,
-      code: "QUOTA_EXCEEDED",
-      error:
-        "API quota exceeded or rate limit reached. Please wait a moment and retry, or check your Gemini API quota in Settings > Secrets.",
-      errorMm:
-        "API အသုံးပြုမှု ပမာဏ (Quota) ပြည့်သွားပါပြီ။ ခဏစောင့်ပြီး ပြန်လည်ကြိုးစားပါ (သို့) Settings > Secrets တွင် API Key ကို စစ်ဆေးပါ။",
-      detail: raw,
-    };
-  }
-
-  if (
-    lower.includes("timeout") ||
-    lower.includes("timed out") ||
-    lower.includes("deadline_exceeded") ||
-    lower.includes("etimedout") ||
-    /\b504\b/.test(lower)
-  ) {
-    return {
-      status: 504,
-      code: "TIMEOUT",
-      error:
-        "Gemini request timed out after retries. Please retry or try a shorter video.",
-      errorMm:
-        "Gemini ချိတ်ဆက်မှု အချိန်ကုန်သွားပါသည်။ Retry နှိပ်၍ ထပ်မံကြိုးစားပါ။",
-      detail: raw,
-    };
-  }
-
-  if (
-    lower.includes("permission_denied") ||
-    lower.includes("api_key_invalid") ||
-    lower.includes("api key not valid") ||
-    lower.includes("invalid api key") ||
-    lower.includes("unauthenticated") ||
-    /\b401\b/.test(lower)
-  ) {
-    return {
-      status: 403,
-      code: "API_KEY_INVALID",
-      error:
-        "Gemini API key is missing or invalid. Please check your GEMINI_API_KEY in Settings > Secrets.",
-      errorMm:
-        "Gemini API Key မရှိသေးပါ သို့မဟုတ် မှားယွင်းနေပါသည်။ Settings > Secrets တွင် GEMINI_API_KEY ကို စစ်ဆေးပေးပါ။",
-      detail: raw,
-    };
-  }
-
-  if (isRealVideoUnavailableError(raw)) {
-    return {
-      status: 422,
-      code: "VIDEO_UNAVAILABLE",
-      error:
-        "This YouTube video appears private, age-restricted, deleted, or blocked from automated access. Try another public video or upload the MP4 file directly.",
-      errorMm:
-        "ဤ YouTube ဗီဒီယိုသည် Private ဖြစ်နေခြင်း၊ အသက်ကန့်သတ်ချက် (Age-restricted) ရှိခြင်း သို့မဟုတ် ဝင်ရောက်ကြည့်ရှုခွင့် ပိတ်ထားခြင်း ဖြစ်နိုင်ပါသည်။ အခြား Public ဗီဒီယိုလင့်ခ်ကို စမ်းကြည့်ပါ (သို့) MP4 ဖိုင်ကို တိုက်ရိုက် Upload လုပ်ပါ။",
-      detail: raw,
-    };
-  }
-
-  if (
-    lower.includes("too long") ||
-    lower.includes("exceeds") ||
-    lower.includes("payload too large") ||
-    lower.includes("file size") ||
-    lower.includes("350mb")
-  ) {
-    return {
-      status: 413,
-      code: "VIDEO_TOO_LONG",
-      error:
-        "Video is too long or file exceeds the processing limit. Try a shorter video clip or Recap mode with a smaller target duration.",
-      errorMm:
-        "ဗီဒီယိုသည် အချိန်အလွန်ရှည်နေပါသည် (သို့) ဖိုင်ဆိုဒ် ကန့်သတ်ချက်ထက် ကျော်လွန်နေပါသည်။ ပိုမိုတိုတောင်းသော ဗီဒီယိုအပိုင်းကို အသုံးပြုကြည့်ပါ။",
-      detail: raw,
-    };
-  }
-
-  return {
-    status: 500,
-    code: "PROCESSING_ERROR",
-    error: "Processing failed due to a temporary server or AI error. Please retry.",
-    errorMm:
-      "လုပ်ဆောင်မှု မအောင်မြင်ပါ — ယာယီ AI ချိတ်ဆက်မှု အမှားဖြစ်နိုင်သဖြင့် Retry နှိပ်၍ ထပ်မံကြိုးစားပါ။",
-    detail: raw,
-  };
 }
 
 async function readStoredProjects(): Promise<unknown[]> {
@@ -413,10 +162,11 @@ async function startServer() {
 
   // 1. Build Story Context Memory (ported & upgraded from recap_planner.py build_story_context)
   app.post("/api/recap/story-context", async (req, res) => {
+    const responder = createProgressResponder(req, res);
     try {
       const { units, existingMemory, movieTitle } = req.body;
       if (!Array.isArray(units) || units.length === 0) {
-        return res.status(400).json({ error: "Transcript units are required." });
+        return responder.sendError(400, { error: "Transcript units are required." });
       }
 
       const ai = getGenAIClient();
@@ -454,11 +204,14 @@ ${JSON.stringify(
 SOURCE CHUNK:
 ${sourceLines}`;
 
-      const parsed = await callGeminiJsonWithRetry<Record<string, unknown>>(
-        "story-context",
-        async () => {
-          const response = await ai.models.generateContent({
-            model: "gemini-4-hydrogen",
+      const parsed = await callGeminiJsonWithRetry<Record<string, unknown>>({
+        model: GEMINI_MODELS.BULK_FLASH_LITE,
+        contextLabel: "story-context",
+        estimatedInputTokens: estimateInputTokens({ text: prompt }),
+        onProgress: responder.onProgress,
+        invokeGemini: async () =>
+          ai.models.generateContent({
+            model: GEMINI_MODELS.BULK_FLASH_LITE,
             contents: prompt,
             config: {
               responseMimeType: "application/json",
@@ -484,21 +237,21 @@ ${sourceLines}`;
                 ],
               },
             },
-          });
-          return response.text;
-        },
-        (obj) => Boolean(obj && Array.isArray(obj.characters) && Array.isArray(obj.plot_state))
-      );
+          }),
+        validateParsed: (obj) =>
+          Boolean(obj && Array.isArray(obj.characters) && Array.isArray(obj.plot_state)),
+      });
 
-      return res.json({ memory: parsed });
+      return responder.sendResult({ memory: parsed });
     } catch (error: unknown) {
       const friendly = formatFriendlyGeminiError(error, "story-context");
-      return res.status(friendly.status).json(friendly);
+      return responder.sendError(friendly.status, friendly);
     }
   });
 
   // 2. Context-Aware Burmese Narration Translator (supports Recap condensed vs Translate 1:1 mode + clip char budget)
   app.post("/api/recap/translate-batch", async (req, res) => {
+    const responder = createProgressResponder(req, res);
     try {
       const {
         current,
@@ -510,7 +263,7 @@ ${sourceLines}`;
         edgeRatePercent,
       } = req.body;
       if (!Array.isArray(current) || current.length === 0) {
-        return res.status(400).json({ error: "Current batch items are required." });
+        return responder.sendError(400, { error: "Current batch items are required." });
       }
 
       const isRecapMode = mode === "recap";
@@ -585,11 +338,16 @@ ${JSON.stringify(nextContext || [])}`;
 
       const payload = await callGeminiJsonWithRetry<{
         items?: Array<{ id: number; translation: string }>;
-      }>(
-        "translate-batch",
-        async () => {
-          const response = await ai.models.generateContent({
-            model: "gemini-4-hydrogen",
+      }>({
+        model: GEMINI_MODELS.BULK_FLASH_LITE,
+        contextLabel: "translate-batch",
+        estimatedInputTokens: estimateInputTokens({
+          text: `${systemInstruction}\n${prompt}`,
+        }),
+        onProgress: responder.onProgress,
+        invokeGemini: async () =>
+          ai.models.generateContent({
+            model: GEMINI_MODELS.BULK_FLASH_LITE,
             contents: prompt,
             config: {
               systemInstruction,
@@ -612,11 +370,11 @@ ${JSON.stringify(nextContext || [])}`;
                 required: ["items"],
               },
             },
-          });
-          return response.text;
-        },
-        (obj) => Boolean(obj && Array.isArray(obj.items) && obj.items.length > 0)
-      );
+          }),
+        validateParsed: (obj) =>
+          Boolean(obj && Array.isArray(obj.items) && obj.items.length > 0),
+      });
+
       const warnings: string[] = [];
       const cleanedItems = (payload.items || []).map(
         (item: { id: number; translation: string }) => {
@@ -638,15 +396,16 @@ ${JSON.stringify(nextContext || [])}`;
         }
       );
 
-      return res.json({ items: cleanedItems, warnings });
+      return responder.sendResult({ items: cleanedItems, warnings });
     } catch (error: unknown) {
       const friendly = formatFriendlyGeminiError(error, "translate-batch");
-      return res.status(friendly.status).json(friendly);
+      return responder.sendError(friendly.status, friendly);
     }
   });
 
   // 2b. Auto-Shorten Oversized Burmese Narration Line to Fit Clip Duration
   app.post("/api/recap/shorten-line", async (req, res) => {
+    const responder = createProgressResponder(req, res);
     try {
       const {
         sourceText,
@@ -660,7 +419,9 @@ ${JSON.stringify(nextContext || [])}`;
       const cleanCurrent = String(currentBurmese || "").trim();
       const cleanSource = String(sourceText || "").trim();
       if (!cleanCurrent && !cleanSource) {
-        return res.status(400).json({ error: "Burmese or English text is required." });
+        return responder.sendError(400, {
+          error: "Burmese or English text is required.",
+        });
       }
 
       const clipDur = Math.max(0.8, Number(clipDurationSec) || 4.0);
@@ -686,11 +447,14 @@ ${cleanSource}
 CURRENT LONG BURMESE LINE:
 ${cleanCurrent}`;
 
-      const parsed = await callGeminiJsonWithRetry<{ translation?: string }>(
-        "shorten-line",
-        async () => {
-          const response = await ai.models.generateContent({
-            model: "gemini-4-hydrogen",
+      const parsed = await callGeminiJsonWithRetry<{ translation?: string }>({
+        model: GEMINI_MODELS.BULK_FLASH_LITE,
+        contextLabel: "shorten-line",
+        estimatedInputTokens: estimateInputTokens({ text: prompt }),
+        onProgress: responder.onProgress,
+        invokeGemini: async () =>
+          ai.models.generateContent({
+            model: GEMINI_MODELS.BULK_FLASH_LITE,
             contents: prompt,
             config: {
               responseMimeType: "application/json",
@@ -702,11 +466,12 @@ ${cleanCurrent}`;
                 required: ["translation"],
               },
             },
-          });
-          return response.text;
-        },
-        (obj) => Boolean(obj && typeof obj.translation === "string" && obj.translation.trim().length > 0)
-      );
+          }),
+        validateParsed: (obj) =>
+          Boolean(
+            obj && typeof obj.translation === "string" && obj.translation.trim().length > 0
+          ),
+      });
 
       let tr = sanitizeTranslationText(parsed.translation || cleanCurrent);
       const foreign = detectForeignLetters(tr);
@@ -714,19 +479,22 @@ ${cleanCurrent}`;
         tr = tr.split(fch).join("");
       }
 
-      return res.json({ translation: tr.trim() || cleanCurrent });
+      return responder.sendResult({ translation: tr.trim() || cleanCurrent });
     } catch (error: unknown) {
       const friendly = formatFriendlyGeminiError(error, "shorten-line");
-      return res.status(friendly.status).json(friendly);
+      return responder.sendError(friendly.status, friendly);
     }
   });
 
   // 2c. Lightly polish user's own script (spelling & natural spoken flow only, same IDs preserved)
   app.post("/api/recap/polish-script", async (req, res) => {
+    const responder = createProgressResponder(req, res);
     try {
       const { scenes } = req.body;
       if (!Array.isArray(scenes) || scenes.length === 0) {
-        return res.status(400).json({ error: "Script scenes array is required." });
+        return responder.sendError(400, {
+          error: "Script scenes array is required.",
+        });
       }
 
       const cleanScenes = scenes
@@ -752,11 +520,14 @@ ${JSON.stringify(cleanScenes, null, 2)}`;
         items?: Array<{ id: number; text: string }>;
       }
 
-      const parsed = await callGeminiJsonWithRetry<PolishResult>(
-        "polish-script",
-        async () => {
-          const response = await ai.models.generateContent({
-            model: "gemini-4-hydrogen",
+      const parsed = await callGeminiJsonWithRetry<PolishResult>({
+        model: GEMINI_MODELS.BULK_FLASH_LITE,
+        contextLabel: "polish-script",
+        estimatedInputTokens: estimateInputTokens({ text: prompt }),
+        onProgress: responder.onProgress,
+        invokeGemini: async () =>
+          ai.models.generateContent({
+            model: GEMINI_MODELS.BULK_FLASH_LITE,
             contents: prompt,
             config: {
               responseMimeType: "application/json",
@@ -778,28 +549,28 @@ ${JSON.stringify(cleanScenes, null, 2)}`;
                 required: ["items"],
               },
             },
-          });
-          return response.text;
-        },
-        (obj) => Boolean(obj && Array.isArray(obj.items) && obj.items.length > 0)
-      );
+          }),
+        validateParsed: (obj) =>
+          Boolean(obj && Array.isArray(obj.items) && obj.items.length > 0),
+      });
 
-      return res.json({ items: parsed.items || [] });
+      return responder.sendResult({ items: parsed.items || [] });
     } catch (error: unknown) {
       const friendly = formatFriendlyGeminiError(error, "polish-script");
-      return res.status(friendly.status).json(friendly);
+      return responder.sendError(friendly.status, friendly);
     }
   });
 
   // 2d. Map user's own script scenes to the best-matching timestamps of an analyzed video
   app.post("/api/recap/match-script-video", async (req, res) => {
+    const responder = createProgressResponder(req, res);
     try {
       const { scriptScenes, videoSegments, totalDurationSec } = req.body;
       if (!Array.isArray(scriptScenes) || scriptScenes.length === 0) {
-        return res.status(400).json({ error: "scriptScenes array is required." });
+        return responder.sendError(400, { error: "scriptScenes array is required." });
       }
       if (!Array.isArray(videoSegments) || videoSegments.length === 0) {
-        return res.status(400).json({ error: "videoSegments array is required." });
+        return responder.sendError(400, { error: "videoSegments array is required." });
       }
 
       const cleanedScript = scriptScenes.slice(0, 120).map(
@@ -847,11 +618,14 @@ ${JSON.stringify(cleanedScript, null, 2)}`;
         matches?: Array<{ id: number; start: number; end: number }>;
       }
 
-      const parsed = await callGeminiJsonWithRetry<MatchResult>(
-        "match-script-video",
-        async () => {
-          const response = await ai.models.generateContent({
-            model: "gemini-4-hydrogen",
+      const parsed = await callGeminiJsonWithRetry<MatchResult>({
+        model: GEMINI_MODELS.BULK_FLASH_LITE,
+        contextLabel: "match-script-video",
+        estimatedInputTokens: estimateInputTokens({ text: prompt }),
+        onProgress: responder.onProgress,
+        invokeGemini: async () =>
+          ai.models.generateContent({
+            model: GEMINI_MODELS.BULK_FLASH_LITE,
             contents: prompt,
             config: {
               responseMimeType: "application/json",
@@ -874,25 +648,25 @@ ${JSON.stringify(cleanedScript, null, 2)}`;
                 required: ["matches"],
               },
             },
-          });
-          return response.text;
-        },
-        (obj) => Boolean(obj && Array.isArray(obj.matches) && obj.matches.length > 0)
-      );
+          }),
+        validateParsed: (obj) =>
+          Boolean(obj && Array.isArray(obj.matches) && obj.matches.length > 0),
+      });
 
-      return res.json({ matches: parsed.matches || [] });
+      return responder.sendResult({ matches: parsed.matches || [] });
     } catch (error: unknown) {
       const friendly = formatFriendlyGeminiError(error, "match-script-video");
-      return res.status(friendly.status).json(friendly);
+      return responder.sendError(friendly.status, friendly);
     }
   });
 
   // 3. Per-ID Alignment Audit Pass (ported from recap_planner.py audit_batch)
   app.post("/api/recap/audit-batch", async (req, res) => {
+    const responder = createProgressResponder(req, res);
     try {
       const { items, storyContext } = req.body;
       if (!Array.isArray(items) || items.length === 0) {
-        return res.status(400).json({ error: "Items to audit are required." });
+        return responder.sendError(400, { error: "Items to audit are required." });
       }
 
       const ai = getGenAIClient();
@@ -921,81 +695,115 @@ ${JSON.stringify(
   2
 )}`;
 
-      const response = await ai.models.generateContent({
-        model: "gemini-4-hydrogen",
-        contents: prompt,
-        config: {
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              auditedItems: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    id: { type: Type.INTEGER },
-                    translation: { type: Type.STRING },
-                    status: { type: Type.STRING },
-                    auditNote: { type: Type.STRING },
+      const parsed = await callGeminiJsonWithRetry<{
+        auditedItems?: Array<{
+          id: number;
+          translation: string;
+          status: string;
+          auditNote: string;
+        }>;
+      }>({
+        model: GEMINI_MODELS.BULK_FLASH_LITE,
+        contextLabel: "audit-batch",
+        estimatedInputTokens: estimateInputTokens({ text: prompt }),
+        onProgress: responder.onProgress,
+        invokeGemini: async () =>
+          ai.models.generateContent({
+            model: GEMINI_MODELS.BULK_FLASH_LITE,
+            contents: prompt,
+            config: {
+              responseMimeType: "application/json",
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  auditedItems: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        id: { type: Type.INTEGER },
+                        translation: { type: Type.STRING },
+                        status: { type: Type.STRING },
+                        auditNote: { type: Type.STRING },
+                      },
+                      required: ["id", "translation", "status", "auditNote"],
+                    },
                   },
-                  required: ["id", "translation", "status", "auditNote"],
                 },
+                required: ["auditedItems"],
               },
             },
-            required: ["auditedItems"],
-          },
-        },
+          }),
+        validateParsed: (obj) => Boolean(obj && Array.isArray(obj.auditedItems)),
       });
 
-      const parsed = JSON.parse((response.text || '{"auditedItems":[]}').trim());
-      return res.json(parsed);
+      return responder.sendResult(parsed);
     } catch (error: unknown) {
-      const msg = error instanceof Error ? error.message : "Failed to audit translations";
-      return res.status(500).json({ error: msg });
+      const friendly = formatFriendlyGeminiError(error, "audit-batch");
+      return responder.sendError(friendly.status, friendly);
     }
   });
 
-  // 4. Audio / Video Speech Transcription (using gemini-3.5-transcribe)
+  // 4. Audio / Video Speech Transcription (using configurable GEMINI_MODELS.TRANSCRIBE)
   app.post("/api/recap/transcribe", async (req, res) => {
+    const responder = createProgressResponder(req, res);
     try {
       const { base64Audio, mimeType } = req.body;
       if (!base64Audio || !mimeType) {
-        return res.status(400).json({ error: "base64Audio and mimeType are required." });
+        return responder.sendError(400, {
+          error: "base64Audio and mimeType are required.",
+        });
       }
 
       const ai = getGenAIClient();
-      const response = await ai.models.generateContent({
-        model: "gemini-3.5-transcribe",
-        contents: {
-          parts: [
-            {
-              inlineData: {
-                mimeType,
-                data: base64Audio,
-              },
+      const estAudioTokens = Math.max(
+        500,
+        Math.round(String(base64Audio).length / 400)
+      );
+
+      const response = await callGeminiWithQuota({
+        model: GEMINI_MODELS.TRANSCRIBE,
+        contextLabel: "transcribe",
+        estimatedInputTokens: estAudioTokens,
+        onProgress: responder.onProgress,
+        invoke: async () =>
+          ai.models.generateContent({
+            model: GEMINI_MODELS.TRANSCRIBE,
+            contents: {
+              parts: [
+                {
+                  inlineData: {
+                    mimeType,
+                    data: base64Audio,
+                  },
+                },
+                {
+                  text: "Transcribe this English movie recap narration clearly and accurately into sentences.",
+                },
+              ],
             },
-            {
-              text: "Transcribe this English movie recap narration clearly and accurately into sentences.",
-            },
-          ],
-        },
+          }),
       });
 
-      return res.json({ transcriptText: (response.text || "").trim() });
+      return responder.sendResult({
+        transcriptText: (response.text || "").trim(),
+      });
     } catch (error: unknown) {
-      const friendly = formatFriendlyGeminiError(error);
-      return res.status(friendly.status).json(friendly);
+      const friendly = formatFriendlyGeminiError(error, "transcribe");
+      return responder.sendError(friendly.status, friendly);
     }
   });
 
-  // 5. Burmese Narrator TTS Voice Synthesis (using gemini-3.8-flash-lite-tts)
+  // 5. Burmese Narrator TTS Voice Synthesis (using configurable GEMINI_MODELS.TTS)
   app.post("/api/recap/tts", async (req, res) => {
+    const responder = createProgressResponder(req, res);
     try {
       const { text, voicePersona, shortPauses, ratePercent } = req.body;
       const cleanText = String(text || "").replace(/\s+/g, " ").trim();
       if (!cleanText) {
-        return res.status(400).json({ error: "Text is required for TTS synthesis." });
+        return responder.sendError(400, {
+          error: "Text is required for TTS synthesis.",
+        });
       }
 
       const rateVal = Number(ratePercent) || 0;
@@ -1013,35 +821,44 @@ ${JSON.stringify(
         ? `Fluent, expressive Burmese female movie recap narrator with crisp articulation and engaging storytelling rhythm${paceCue}`
         : `Deep, engaging Burmese male movie recap narrator with steady cinematic pacing and clear articulation${paceCue}`;
 
-      const response = await ttsAi.models.generateContent({
-        model: "gemini-3.8-flash-lite-tts",
-        contents: [
-          {
-            role: "user",
-            parts: [
+      const response = await callGeminiWithQuota({
+        model: GEMINI_MODELS.TTS,
+        contextLabel: "tts",
+        estimatedInputTokens: estimateInputTokens({
+          text: `${cleanText} ${narratorStyle}`,
+        }),
+        onProgress: responder.onProgress,
+        invoke: async () =>
+          ttsAi.models.generateContent({
+            model: GEMINI_MODELS.TTS,
+            contents: [
               {
-                text: cleanText,
-                speechMetadata: {
-                  style: narratorStyle,
-                },
-              } as Record<string, unknown>,
+                role: "user",
+                parts: [
+                  {
+                    text: cleanText,
+                    speechMetadata: {
+                      style: narratorStyle,
+                    },
+                  } as Record<string, unknown>,
+                ],
+              },
             ],
-          },
-        ],
-        config: {
-          responseModalities: ["AUDIO"],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName: prebuiltVoice },
+            config: {
+              responseModalities: ["AUDIO"],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName: prebuiltVoice },
+                },
+              },
             },
-          },
-        },
+          }),
       });
 
       const base64Audio =
         response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
       if (!base64Audio) {
-        return res.status(500).json({ error: "TTS returned no audio data." });
+        return responder.sendError(500, { error: "TTS returned no audio data." });
       }
 
       // Unary response from gemini-3.8-flash-lite-tts is a 24kHz mono 16-bit WAV file (44-byte RIFF header)
@@ -1052,7 +869,7 @@ ${JSON.stringify(
         ? Number(Math.max(0.4, rawDurationSec).toFixed(2))
         : rawDurationSec;
 
-      return res.json({
+      return responder.sendResult({
         audioDataUrl: `data:audio/wav;base64,${base64Audio}`,
         durationSeconds: effectiveDurationSec,
         rawDurationSeconds: rawDurationSec,
@@ -1060,45 +877,51 @@ ${JSON.stringify(
       });
     } catch (error: unknown) {
       const friendly = formatFriendlyGeminiError(error, "tts");
-      return res.status(friendly.status).json(friendly);
+      return responder.sendError(friendly.status, friendly);
     }
   });
 
-  // 6. Veo 3 Video Generation from Text — Step 1: Start Operation (veo-3.1-fast-generate-preview)
+  // 6. Veo 3 Video Generation from Text — Step 1: Start Operation
   app.post("/api/recap/veo-start", async (req, res) => {
     try {
       const { prompt, aspectRatio, resolution } = req.body;
       const cleanPrompt = String(prompt || "").trim();
       if (!cleanPrompt) {
-        return res.status(400).json({ error: "A text prompt is required to generate video." });
+        return res
+          .status(400)
+          .json({ error: "A text prompt is required to generate video." });
       }
 
-      // Enforce aspect ratio of '16:9' (landscape) or '9:16' (portrait)
       const validAspectRatio: "16:9" | "9:16" =
         aspectRatio === "9:16" ? "9:16" : "16:9";
       const validResolution: "720p" | "1080p" =
         resolution === "1080p" ? "1080p" : "720p";
 
       const ai = getGenAIClient();
-      const operation = await ai.models.generateVideos({
-        model: "veo-3.1-fast-generate-preview",
-        prompt: cleanPrompt,
-        config: {
-          numberOfVideos: 1,
-          resolution: validResolution,
-          aspectRatio: validAspectRatio,
-        },
+      const operation = await callGeminiWithQuota({
+        model: GEMINI_MODELS.VEO,
+        contextLabel: "veo-start",
+        estimatedInputTokens: estimateInputTokens({ text: cleanPrompt }),
+        invoke: async () =>
+          ai.models.generateVideos({
+            model: GEMINI_MODELS.VEO,
+            prompt: cleanPrompt,
+            config: {
+              numberOfVideos: 1,
+              resolution: validResolution,
+              aspectRatio: validAspectRatio,
+            },
+          }),
       });
 
       return res.json({
         operationName: operation.name,
-        model: "veo-3.1-fast-generate-preview",
+        model: GEMINI_MODELS.VEO,
         aspectRatio: validAspectRatio,
       });
     } catch (error: unknown) {
-      const msg =
-        error instanceof Error ? error.message : "Failed to start Veo 3 video generation";
-      return res.status(500).json({ error: msg });
+      const friendly = formatFriendlyGeminiError(error, "veo-start");
+      return res.status(friendly.status).json(friendly);
     }
   });
 
@@ -1113,16 +936,20 @@ ${JSON.stringify(
       const ai = getGenAIClient();
       const op = new GenerateVideosOperation();
       op.name = String(operationName);
-      const updated = await ai.operations.getVideosOperation({ operation: op });
+      const updated = await callGeminiWithQuota({
+        model: GEMINI_MODELS.VEO,
+        contextLabel: "veo-status",
+        estimatedInputTokens: 64,
+        invoke: async () => ai.operations.getVideosOperation({ operation: op }),
+      });
 
       return res.json({
         done: Boolean(updated.done),
         error: updated.error ? String(updated.error.message || updated.error) : null,
       });
     } catch (error: unknown) {
-      const msg =
-        error instanceof Error ? error.message : "Failed to poll Veo video operation status";
-      return res.status(500).json({ error: msg });
+      const friendly = formatFriendlyGeminiError(error, "veo-status");
+      return res.status(friendly.status).json(friendly);
     }
   });
 
@@ -1142,7 +969,9 @@ ${JSON.stringify(
 
       const uri = updated.response?.generatedVideos?.[0]?.video?.uri;
       if (!uri) {
-        return res.status(404).json({ error: "Generated video URI not found in completed operation." });
+        return res.status(404).json({
+          error: "Generated video URI not found in completed operation.",
+        });
       }
 
       const videoRes = await fetch(uri, {
@@ -1183,61 +1012,70 @@ ${JSON.stringify(
     }
   });
 
-  // 9. Free-Tier Text-to-Scene Storyboard & Burmese Narration Generator (gemini-3.8-flash)
+  // 9. Text-to-Scene Storyboard & Burmese Narration Generator (Bulk Flash-Lite)
   app.post("/api/recap/free-scene-script", async (req, res) => {
+    const responder = createProgressResponder(req, res);
     try {
       const { prompt, movieTitle } = req.body;
       const cleanPrompt = String(prompt || "").trim();
       if (!cleanPrompt) {
-        return res.status(400).json({ error: "Prompt is required." });
+        return responder.sendError(400, { error: "Prompt is required." });
       }
 
       const ai = getGenAIClient();
-      const response = await ai.models.generateContent({
-        model: "gemini-4-hydrogen",
-        contents: `Create a 3-shot cinematic movie recap scene sequence from this prompt for "${movieTitle || "Movie Recap"}":
+      const fullPrompt = `Create a 3-shot cinematic movie recap scene sequence from this prompt for "${movieTitle || "Movie Recap"}":
 Prompt: "${cleanPrompt}"
 
 For each shot, provide:
 - shotTitle: Short English camera direction (e.g. "WIDE ANAMORPHIC PUSH-IN")
 - englishNarration: 1 vivid sentence of English movie recap narration
 - burmeseNarration: Natural spoken Burmese movie narrator translation (မြန်မာနောက်ခံစကားပြော)
-- accentHex: Hex color matching the shot mood (e.g. "#3B82F6", "#F59E0B", "#10B981")`,
-        config: {
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              shots: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    shotTitle: { type: Type.STRING },
-                    englishNarration: { type: Type.STRING },
-                    burmeseNarration: { type: Type.STRING },
-                    accentHex: { type: Type.STRING },
+- accentHex: Hex color matching the shot mood (e.g. "#3B82F6", "#F59E0B", "#10B981")`;
+
+      const parsed = await callGeminiJsonWithRetry<{ shots?: unknown[] }>({
+        model: GEMINI_MODELS.BULK_FLASH_LITE,
+        contextLabel: "free-scene-script",
+        estimatedInputTokens: estimateInputTokens({ text: fullPrompt }),
+        onProgress: responder.onProgress,
+        invokeGemini: async () =>
+          ai.models.generateContent({
+            model: GEMINI_MODELS.BULK_FLASH_LITE,
+            contents: fullPrompt,
+            config: {
+              responseMimeType: "application/json",
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  shots: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        shotTitle: { type: Type.STRING },
+                        englishNarration: { type: Type.STRING },
+                        burmeseNarration: { type: Type.STRING },
+                        accentHex: { type: Type.STRING },
+                      },
+                      required: [
+                        "shotTitle",
+                        "englishNarration",
+                        "burmeseNarration",
+                        "accentHex",
+                      ],
+                    },
                   },
-                  required: [
-                    "shotTitle",
-                    "englishNarration",
-                    "burmeseNarration",
-                    "accentHex",
-                  ],
                 },
+                required: ["shots"],
               },
             },
-            required: ["shots"],
-          },
-        },
+          }),
+        validateParsed: (obj) => Boolean(obj && Array.isArray(obj.shots)),
       });
 
-      const parsed = JSON.parse((response.text || '{"shots":[]}').trim());
-      return res.json(parsed);
+      return responder.sendResult(parsed);
     } catch (error: unknown) {
-      const msg =
-        error instanceof Error ? error.message : "Failed to generate scene script";
-      return res.status(500).json({ error: msg });
+      const friendly = formatFriendlyGeminiError(error, "free-scene-script");
+      return responder.sendError(friendly.status, friendly);
     }
   });
 
@@ -1357,13 +1195,14 @@ For each shot, provide:
     }
   });
 
-  // 10b. YouTube URL Video Understanding & Timestamped Transcription (fileData.fileUri)
+  // 10b. YouTube URL Video Understanding & Timestamped Transcription (LOW resolution + sequential chunks > 10m)
   app.post("/api/recap/analyze-youtube", async (req, res) => {
+    const responder = createProgressResponder(req, res);
     try {
       const { youtubeUrl, mode, targetMinutes } = req.body;
       const videoId = extractYoutubeVideoId(String(youtubeUrl || ""));
       if (!videoId) {
-        return res.status(400).json({
+        return responder.sendError(400, {
           code: "INVALID_LINK",
           error:
             "Invalid YouTube URL. Please enter a valid youtube.com/watch?v=..., youtu.be/..., or youtube.com/shorts/... link.",
@@ -1376,109 +1215,21 @@ For each shot, provide:
       const isRecapMode = mode !== "translate";
       const desiredMinutes = Math.max(1, Math.min(20, Number(targetMinutes) || 5));
 
-      const ai = getGenAIClient();
-      const analysisPrompt = isRecapMode
-        ? `Analyze this YouTube video carefully and produce a structured movie/video RECAP breakdown.
-Requested target recap length is ~${desiredMinutes} minutes (±10%), HOWEVER if the actual source video is shorter than ${desiredMinutes} minutes (for example a 19-second or 1-minute clip), AUTOMATICALLY CLAMP the recap length to fit the actual video runtime and keep all start/end timestamps strictly within the real video length.
-When the source video is longer than ${desiredMinutes} minutes, select key scenes evenly across the ENTIRE source video (beginning, middle, climax, ending) in chronological story order so the total segment windows add up to ~${desiredMinutes} minutes (~${desiredMinutes * 60} seconds).
-IMPORTANT WINDOWING RULE: Make each scene segment window 6 to 12 seconds long (merging neighbouring visual beats rather than emitting tiny 3s fragments) and keep each English narration line concise (~14–24 words max) so its Burmese translation fits inside the clip window at 0.95x–1.10x video speed.
-Auto-detect metadata:
-- englishTitle: Clean English title of the movie or video
-- myanmarTitle: Catchy natural spoken Burmese movie recap title (မြန်မာခေါင်းစဉ်)
-- category: Must be EXACTLY one of: "Sci-Fi & Thriller", "Horror & Mystery", "Crime & Heist", "K-Drama Suspense", "Survival & Disaster"
-- myanmarCategory: Short Burmese genre label
-- director: Creator, channel, or director name if known
-- originCountry: e.g. "Hollywood", "Korea", "Japan", "Global"
-- sourceDurationMinutes: Actual source runtime in minutes as a decimal number (e.g. 0.32 for 19s)
-- loglineEn: 1-2 sentence English overview
-- loglineMm: 1-2 sentence natural spoken Burmese overview
-- segments: Chronological array of scene narration units with integer id (1, 2, ...), numeric start (seconds), numeric end (seconds, > start), and concise English scene narration text.`
-        : `Watch/listen to this YouTube video carefully and produce a faithful, chronological, line-by-line timestamped English transcript (SRT-style segments) preserving original timing across the video.
-Also auto-detect metadata:
-- englishTitle: Clean English title of the movie or video
-- myanmarTitle: Natural Burmese title (မြန်မာခေါင်းစဉ်)
-- category: Must be EXACTLY one of: "Sci-Fi & Thriller", "Horror & Mystery", "Crime & Heist", "K-Drama Suspense", "Survival & Disaster"
-- myanmarCategory: Short Burmese genre label
-- director: Creator, channel, or director name if known
-- originCountry: e.g. "Hollywood", "Korea", "Japan", "Global"
-- sourceDurationMinutes: Actual source runtime in minutes as a decimal number (e.g. 0.32 for 19s)
-- loglineEn: 1-2 sentence English overview
-- loglineMm: 1-2 sentence natural spoken Burmese overview
-- segments: Chronological array of spoken lines/captions with integer id (1, 2, ...), numeric start (seconds), numeric end (seconds, > start), and exact English transcript text.`;
+      responder.onProgress({
+        stage: "probing_video",
+        message: "Checking YouTube video runtime to optimize token usage...",
+      });
+      const knownDurationSec = await probeYoutubeDurationSec(videoId);
 
-      interface VideoAnalysisPayload {
-        englishTitle?: string;
-        myanmarTitle?: string;
-        category?: string;
-        myanmarCategory?: string;
-        director?: string;
-        originCountry?: string;
-        sourceDurationMinutes?: number;
-        loglineEn?: string;
-        loglineMm?: string;
-        segments?: Array<{ id: number; start: number; end: number; text: string }>;
-      }
-
-      const parsed = await callGeminiJsonWithRetry<VideoAnalysisPayload>(
-        "analyze-youtube",
-        async () => {
-          const response = await ai.models.generateContent({
-            model: "gemini-4-hydrogen",
-            contents: [
-              {
-                fileData: {
-                  fileUri: normalizedUrl,
-                },
-              },
-              { text: analysisPrompt },
-            ],
-            config: {
-              responseMimeType: "application/json",
-              responseSchema: {
-                type: Type.OBJECT,
-                properties: {
-                  englishTitle: { type: Type.STRING },
-                  myanmarTitle: { type: Type.STRING },
-                  category: { type: Type.STRING },
-                  myanmarCategory: { type: Type.STRING },
-                  director: { type: Type.STRING },
-                  originCountry: { type: Type.STRING },
-                  sourceDurationMinutes: { type: Type.NUMBER },
-                  loglineEn: { type: Type.STRING },
-                  loglineMm: { type: Type.STRING },
-                  segments: {
-                    type: Type.ARRAY,
-                    items: {
-                      type: Type.OBJECT,
-                      properties: {
-                        id: { type: Type.INTEGER },
-                        start: { type: Type.NUMBER },
-                        end: { type: Type.NUMBER },
-                        text: { type: Type.STRING },
-                      },
-                      required: ["id", "start", "end", "text"],
-                    },
-                  },
-                },
-                required: [
-                  "englishTitle",
-                  "myanmarTitle",
-                  "category",
-                  "myanmarCategory",
-                  "director",
-                  "originCountry",
-                  "sourceDurationMinutes",
-                  "loglineEn",
-                  "loglineMm",
-                  "segments",
-                ],
-              },
-            },
-          });
-          return response.text;
-        },
-        (obj) => Boolean(obj && Array.isArray(obj.segments) && obj.segments.length > 0)
-      );
+      const parsed = await analyzeVideoWithLowResAndChunking({
+        contextLabel: "analyze-youtube",
+        fileUri: normalizedUrl,
+        sourceLabel: "this YouTube video",
+        knownDurationSec,
+        isRecapMode,
+        desiredMinutes,
+        onProgress: responder.onProgress,
+      });
 
       const segments = parsed.segments || [];
       const maxSegEndSec = segments.reduce(
@@ -1489,12 +1240,14 @@ Also auto-detect metadata:
       const actualVideoMinutes =
         Number.isFinite(rawSourceMin) && rawSourceMin > 0
           ? rawSourceMin
+          : knownDurationSec && knownDurationSec > 0
+          ? knownDurationSec / 60
           : Math.max(0.1, maxSegEndSec / 60);
       const effectiveTargetMinutes = Number(
         Math.min(desiredMinutes, Math.max(0.1, actualVideoMinutes)).toFixed(2)
       );
 
-      return res.json({
+      return responder.sendResult({
         ...parsed,
         sourceDurationMinutes: Number(actualVideoMinutes.toFixed(2)),
         effectiveTargetMinutes,
@@ -1504,12 +1257,13 @@ Also auto-detect metadata:
       });
     } catch (error: unknown) {
       const friendly = formatFriendlyGeminiError(error, "analyze-youtube");
-      return res.status(friendly.status).json(friendly);
+      return responder.sendError(friendly.status, friendly);
     }
   });
 
-  // 10c. Video File Upload (MP4 / MOV / WEBM) -> Gemini Files API -> Poll until ACTIVE -> Timestamped Transcription
+  // 10c. Video File Upload (MP4 / MOV / WEBM) -> Gemini Files API -> LOW resolution + sequential chunks > 10m
   app.post("/api/recap/upload-video", async (req, res) => {
+    const responder = createProgressResponder(req, res);
     const rawHeaderName = String(req.headers["x-file-name"] || "uploaded_video.mp4");
     let rawName = rawHeaderName;
     try {
@@ -1523,6 +1277,7 @@ Also auto-detect metadata:
       1,
       Math.min(20, Number(req.headers["x-target-minutes"]) || 5)
     );
+    const headerDurationSec = Number(req.headers["x-duration-sec"]);
     const extMatch = path.extname(rawName).toLowerCase();
     const safeExt = [".mp4", ".mov", ".webm"].includes(extMatch)
       ? extMatch
@@ -1554,12 +1309,17 @@ Also auto-detect metadata:
       });
 
       if (totalBytes === 0) {
-        return res.status(400).json({
+        return responder.sendError(400, {
           code: "EMPTY_FILE",
           error: "Uploaded video file is empty.",
           errorMm: "တင်ထားသော ဗီဒီယိုဖိုင်သည် အလွတ်ဖြစ်နေပါသည်။",
         });
       }
+
+      responder.onProgress({
+        stage: "uploading_files_api",
+        message: `Uploading ${(totalBytes / 1048576).toFixed(1)} MB video to Gemini Files API...`,
+      });
 
       const ai = getGenAIClient();
       const uploaded = await ai.files.upload({
@@ -1578,6 +1338,10 @@ Also auto-detect metadata:
       let fileInfo = await ai.files.get({ name: uploaded.name });
       let pollCount = 0;
       while (fileInfo.state === "PROCESSING" && pollCount < 72) {
+        responder.onProgress({
+          stage: "processing_file",
+          message: "Waiting for Gemini Files API to finish preparing video...",
+        });
         await new Promise((r) => setTimeout(r, 2500));
         fileInfo = await ai.files.get({ name: uploaded.name });
         pollCount++;
@@ -1590,85 +1354,26 @@ Also auto-detect metadata:
         throw new Error("Video processing timed out. Try a shorter MP4/MOV/WEBM clip.");
       }
 
-      const isRecapMode = mode !== "translate";
-      const promptText = isRecapMode
-        ? `Watch this uploaded video (${rawName}) and produce a condensed English movie/video RECAP script targeting ~${targetMinutes} minutes (±10%) across key chronological scenes spanning the entire video (beginning to ending). Make each scene window 6 to 12 seconds long (merge adjacent beats) with concise English narration so Burmese TTS fits without slowing down video (0.95x–1.10x). If the uploaded video itself is shorter than ${targetMinutes} minutes, AUTOMATICALLY CLAMP the recap length to fit the actual video runtime and keep all timestamps within the real video length. Auto-fill englishTitle, myanmarTitle (မြန်မာခေါင်းစဉ်), category (one of: "Sci-Fi & Thriller", "Horror & Mystery", "Crime & Heist", "K-Drama Suspense", "Survival & Disaster"), myanmarCategory, director, originCountry, sourceDurationMinutes (decimal minutes), loglineEn, loglineMm, and segments [{id, start, end, text}].`
-        : `Watch and transcribe this uploaded video (${rawName}) faithfully line-by-line with exact start/end timestamps (in seconds) preserving original timing. Auto-fill englishTitle, myanmarTitle (မြန်မာခေါင်းစဉ်), category (one of: "Sci-Fi & Thriller", "Horror & Mystery", "Crime & Heist", "K-Drama Suspense", "Survival & Disaster"), myanmarCategory, director, originCountry, sourceDurationMinutes (decimal minutes), loglineEn, loglineMm, and segments [{id, start, end, text}].`;
-
-      interface UploadedVideoAnalysisPayload {
-        englishTitle?: string;
-        myanmarTitle?: string;
-        category?: string;
-        myanmarCategory?: string;
-        director?: string;
-        originCountry?: string;
-        sourceDurationMinutes?: number;
-        loglineEn?: string;
-        loglineMm?: string;
-        segments?: Array<{ id: number; start: number; end: number; text: string }>;
-      }
-
-      const parsed = await callGeminiJsonWithRetry<UploadedVideoAnalysisPayload>(
-        "upload-video",
-        async () => {
-          const response = await ai.models.generateContent({
-            model: "gemini-4-hydrogen",
-            contents: [
-              {
-                fileData: {
-                  fileUri: fileInfo.uri,
-                  mimeType: fileInfo.mimeType || mimeType,
-                },
-              },
-              { text: promptText },
-            ],
-            config: {
-              responseMimeType: "application/json",
-              responseSchema: {
-                type: Type.OBJECT,
-                properties: {
-                  englishTitle: { type: Type.STRING },
-                  myanmarTitle: { type: Type.STRING },
-                  category: { type: Type.STRING },
-                  myanmarCategory: { type: Type.STRING },
-                  director: { type: Type.STRING },
-                  originCountry: { type: Type.STRING },
-                  sourceDurationMinutes: { type: Type.NUMBER },
-                  loglineEn: { type: Type.STRING },
-                  loglineMm: { type: Type.STRING },
-                  segments: {
-                    type: Type.ARRAY,
-                    items: {
-                      type: Type.OBJECT,
-                      properties: {
-                        id: { type: Type.INTEGER },
-                        start: { type: Type.NUMBER },
-                        end: { type: Type.NUMBER },
-                        text: { type: Type.STRING },
-                      },
-                      required: ["id", "start", "end", "text"],
-                    },
-                  },
-                },
-                required: [
-                  "englishTitle",
-                  "myanmarTitle",
-                  "category",
-                  "myanmarCategory",
-                  "director",
-                  "originCountry",
-                  "sourceDurationMinutes",
-                  "loglineEn",
-                  "loglineMm",
-                  "segments",
-                ],
-              },
-            },
-          });
-          return response.text;
-        },
-        (obj) => Boolean(obj && Array.isArray(obj.segments) && obj.segments.length > 0)
+      const geminiDurationSec = parseIsoOrSecondsDuration(
+        fileInfo.videoMetadata?.videoDuration
       );
+      const knownDurationSec =
+        geminiDurationSec ||
+        (Number.isFinite(headerDurationSec) && headerDurationSec > 0
+          ? headerDurationSec
+          : null);
+
+      const isRecapMode = mode !== "translate";
+      const parsed = await analyzeVideoWithLowResAndChunking({
+        contextLabel: "upload-video",
+        fileUri: fileInfo.uri,
+        mimeType: fileInfo.mimeType || mimeType,
+        sourceLabel: `this uploaded video (${rawName})`,
+        knownDurationSec,
+        isRecapMode,
+        desiredMinutes: targetMinutes,
+        onProgress: responder.onProgress,
+      });
 
       const segments = parsed.segments || [];
       const maxSegEndSec = segments.reduce(
@@ -1679,19 +1384,21 @@ Also auto-detect metadata:
       const actualVideoMinutes =
         Number.isFinite(rawSourceMin) && rawSourceMin > 0
           ? rawSourceMin
+          : knownDurationSec && knownDurationSec > 0
+          ? knownDurationSec / 60
           : Math.max(0.1, maxSegEndSec / 60);
       const effectiveTargetMinutes = Number(
         Math.min(targetMinutes, Math.max(0.1, actualVideoMinutes)).toFixed(2)
       );
 
-      return res.json({
+      return responder.sendResult({
         ...parsed,
         sourceDurationMinutes: Number(actualVideoMinutes.toFixed(2)),
         effectiveTargetMinutes,
       });
     } catch (error: unknown) {
       const friendly = formatFriendlyGeminiError(error, "upload-video");
-      return res.status(friendly.status).json(friendly);
+      return responder.sendError(friendly.status, friendly);
     } finally {
       fs.promises.unlink(tmpFilePath).catch(() => {});
     }
@@ -1887,11 +1594,7 @@ Also auto-detect metadata:
   });
 
   // 10e. Story Studio Document Extraction, Storyboard & Image Generation APIs
-  registerStoryStudioRoutes(app, {
-    getGenAIClient,
-    callGeminiJsonWithRetry,
-    formatFriendlyGeminiError,
-  });
+  registerStoryStudioRoutes(app);
 
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({
@@ -1950,7 +1653,7 @@ Speak naturally, concisely, and warmly in English and Burmese (မြန်မ�
     let isClosed = false;
 
     const sessionPromise = liveAi.live.connect({
-      model: "gemini-4-live",
+      model: GEMINI_MODELS.LIVE,
       config: {
         responseModalities: [Modality.AUDIO],
         speechConfig: {
@@ -1968,7 +1671,7 @@ Speak naturally, concisely, and warmly in English and Burmese (မြန်မ�
             clientWs.send(
               JSON.stringify({
                 status: "connected",
-                model: "gemini-4-live",
+                model: GEMINI_MODELS.LIVE,
                 voiceName,
               })
             );

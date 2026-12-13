@@ -3,26 +3,17 @@ import path from "path";
 import mammoth from "mammoth";
 import JSZip from "jszip";
 import { extractText } from "unpdf";
-import { GoogleGenAI, Type } from "@google/genai";
-
-export interface StoryRouteHelpers {
-  getGenAIClient: () => GoogleGenAI;
-  callGeminiJsonWithRetry: <T>(
-    contextLabel: string,
-    invokeGemini: () => Promise<string | undefined>,
-    validateParsed?: (parsed: T) => boolean
-  ) => Promise<T>;
-  formatFriendlyGeminiError: (
-    error: unknown,
-    contextLabel?: string
-  ) => {
-    status: number;
-    code: string;
-    error: string;
-    errorMm: string;
-    detail: string;
-  };
-}
+import { Type } from "@google/genai";
+import { GEMINI_MODELS } from "./geminiModels.ts";
+import {
+  callGeminiJsonWithRetry,
+  callGeminiWithQuota,
+  createProgressResponder,
+  DailyQuotaExhaustedError,
+  estimateInputTokens,
+  formatFriendlyGeminiError,
+  getGenAIClient,
+} from "./geminiCall.ts";
 
 export function detectStoryLanguage(
   text: string
@@ -228,7 +219,12 @@ function formatImageApiError(
   error: string;
   errorMm: string;
   detail: string;
+  rateLimitUrl?: string;
 } {
+  if (error instanceof DailyQuotaExhaustedError) {
+    return formatFriendlyGeminiError(error, contextLabel);
+  }
+
   console.error(`[${contextLabel}]`, error);
   const raw =
     error instanceof Error ? error.message : String(error || "Unknown error");
@@ -273,14 +269,19 @@ function formatImageApiError(
     lower.includes("quota") ||
     lower.includes("rate limit")
   ) {
+    const friendly = formatFriendlyGeminiError(error, contextLabel);
+    if (friendly.code === "DAILY_QUOTA_EXCEEDED") {
+      return friendly;
+    }
     return {
       status: 429,
       code: "QUOTA_EXCEEDED",
       error:
-        "Gemini image generation quota exceeded (429). Wait a moment or upgrade billing tier in Settings > Secrets.",
+        "Gemini image generation quota exceeded (429). Check usage at https://ai.dev/rate-limit or wait a minute.",
       errorMm:
-        "Gemini ပုံဖန်တီးမှု Quota ပြည့်သွားပါပြီ။ ခဏစောင့်ပြီး ထပ်စမ်းပါ (သို့) Paid Key ရွေးချယ်ပါ။",
+        "Gemini ပုံဖန်တီးမှု Quota ပြည့်သွားပါပြီ။ https://ai.dev/rate-limit တွင် စစ်ဆေးပါ (သို့) ၁ မိနစ်ခန့်စောင့်ပြီး ထပ်စမ်းပါ။",
       detail: raw,
+      rateLimitUrl: "https://ai.dev/rate-limit",
     };
   }
 
@@ -293,21 +294,16 @@ function formatImageApiError(
   };
 }
 
-export function registerStoryStudioRoutes(
-  app: Express,
-  helpers: StoryRouteHelpers
-) {
-  const { getGenAIClient, callGeminiJsonWithRetry, formatFriendlyGeminiError } =
-    helpers;
-
+export function registerStoryStudioRoutes(app: Express) {
   // 0. Check Story Studio AI Capabilities (no secret exposed)
   app.get("/api/story/capabilities", (_req: Request, res: Response) => {
     const hasKey = Boolean(String(process.env.GEMINI_API_KEY || "").trim());
     return res.json({
       hasGeminiKey: hasKey,
-      textModel: "gemini-4-hydrogen",
-      imageModel: "gemini-3.1-flash-lite-image",
-      veoModel: "veo-3.1-fast-generate-preview",
+      textModel: GEMINI_MODELS.STORYBOARD_WRITER,
+      bulkModel: GEMINI_MODELS.BULK_FLASH_LITE,
+      imageModel: GEMINI_MODELS.IMAGE_PRIMARY,
+      veoModel: GEMINI_MODELS.VEO,
     });
   });
 
@@ -417,8 +413,9 @@ export function registerStoryStudioRoutes(
     }
   });
 
-  // 2. Build Story Bible + Chronological Storyboard Scenes (Gemini JSON with retries + long-novel chapter digest)
+  // 2. Build Story Bible + Chronological Storyboard Scenes (Gemini JSON with quota-safe retries + Flash-Lite chapter digest)
   app.post("/api/story/storyboard", async (req: Request, res: Response) => {
+    const responder = createProgressResponder(req, res);
     try {
       const {
         storyText,
@@ -432,7 +429,7 @@ export function registerStoryStudioRoutes(
 
       const cleanStory = String(storyText || "").trim();
       if (!cleanStory || cleanStory.length < 10) {
-        return res.status(400).json({
+        return responder.sendError(400, {
           code: "STORY_TEXT_REQUIRED",
           error: "Please paste a story or upload a book document (at least 10 characters).",
           errorMm: "ပုံပြင် သို့မဟုတ် ဝတ္ထုစာသား (အနည်းဆုံး စာလုံး ၁၀ လုံး) ထည့်သွင်းပေးပါ။",
@@ -449,7 +446,7 @@ export function registerStoryStudioRoutes(
       const ratio = aspectRatio === "9:16" ? "9:16" : "16:9";
       const ai = getGenAIClient();
 
-      // Long novel support: summarize chapters/sections chronologically first so beginning, middle, and ending are covered
+      // Long novel support: summarize chapters/sections sequentially via Flash-Lite (high free-tier quota)
       let storyInputForPlanner = cleanStory;
       let wasChapterSummarized = false;
 
@@ -459,6 +456,12 @@ export function registerStoryStudioRoutes(
         const chapterDigests: string[] = [];
 
         for (let i = 0; i < chunks.length; i++) {
+          responder.onProgress({
+            stage: "story_digest",
+            model: GEMINI_MODELS.BULK_FLASH_LITE,
+            message: `Summarizing chapter section ${i + 1}/${chunks.length} chronologically (${GEMINI_MODELS.BULK_FLASH_LITE})...`,
+          });
+
           const digestPrompt = `You are summarizing Section ${i + 1} of ${chunks.length} of a longer story/novel for visual storyboard adaptation.
 Extract in crisp bullet prose:
 1. Key plot events in exact chronological order (never omit major twists or the ending if in the final section).
@@ -468,11 +471,14 @@ Extract in crisp bullet prose:
 SECTION ${i + 1}/${chunks.length}:
 ${chunks[i]}`;
 
-          const chunkResult = await callGeminiJsonWithRetry<{ digest?: string }>(
-            `story-chapter-digest-${i + 1}`,
-            async () => {
-              const r = await ai.models.generateContent({
-                model: "gemini-4-hydrogen",
+          const chunkResult = await callGeminiJsonWithRetry<{ digest?: string }>({
+            model: GEMINI_MODELS.BULK_FLASH_LITE,
+            contextLabel: `story-chapter-digest-${i + 1}`,
+            estimatedInputTokens: estimateInputTokens({ text: digestPrompt }),
+            onProgress: responder.onProgress,
+            invokeGemini: () =>
+              ai.models.generateContent({
+                model: GEMINI_MODELS.BULK_FLASH_LITE,
                 contents: digestPrompt,
                 config: {
                   responseMimeType: "application/json",
@@ -484,11 +490,12 @@ ${chunks[i]}`;
                     required: ["digest"],
                   },
                 },
-              });
-              return r.text;
-            },
-            (obj) => Boolean(obj && typeof obj.digest === "string" && obj.digest.trim().length > 0)
-          );
+              }),
+            validateParsed: (obj) =>
+              Boolean(
+                obj && typeof obj.digest === "string" && obj.digest.trim().length > 0
+              ),
+          });
 
           chapterDigests.push(`=== SECTION ${i + 1} ===\n${chunkResult.digest}`);
         }
@@ -577,11 +584,20 @@ ${storyInputForPlanner}`;
         }>;
       }
 
-      const parsed = await callGeminiJsonWithRetry<StoryboardPayload>(
-        "story-storyboard",
-        async () => {
-          const response = await ai.models.generateContent({
-            model: "gemini-4-hydrogen",
+      responder.onProgress({
+        stage: "storyboard",
+        model: GEMINI_MODELS.STORYBOARD_WRITER,
+        message: `Building Story Bible & Storyboard scenes (${GEMINI_MODELS.STORYBOARD_WRITER})...`,
+      });
+
+      const parsed = await callGeminiJsonWithRetry<StoryboardPayload>({
+        model: GEMINI_MODELS.STORYBOARD_WRITER,
+        contextLabel: "story-storyboard",
+        estimatedInputTokens: estimateInputTokens({ text: storyboardPrompt }),
+        onProgress: responder.onProgress,
+        invokeGemini: () =>
+          ai.models.generateContent({
+            model: GEMINI_MODELS.STORYBOARD_WRITER,
             contents: storyboardPrompt,
             config: {
               responseMimeType: "application/json",
@@ -664,17 +680,15 @@ ${storyInputForPlanner}`;
                 ],
               },
             },
-          });
-          return response.text;
-        },
-        (obj) =>
+          }),
+        validateParsed: (obj) =>
           Boolean(
             obj &&
               obj.storyBible &&
               Array.isArray(obj.scenes) &&
               obj.scenes.length > 0
-          )
-      );
+          ),
+      });
 
       const allowedShots = new Set(["wide", "medium", "close-up"]);
       const allowedMotions = new Set([
@@ -744,7 +758,7 @@ ${storyInputForPlanner}`;
         };
       });
 
-      return res.json({
+      return responder.sendResult({
         englishTitle: String(parsed.englishTitle || titleHint || "Untitled Story").trim(),
         myanmarTitle: String(parsed.myanmarTitle || "မြန်မာပုံပြင် ဇာတ်လမ်း").trim(),
         category: String(parsed.category || "Sci-Fi & Thriller").trim(),
@@ -756,12 +770,13 @@ ${storyInputForPlanner}`;
       });
     } catch (error: unknown) {
       const friendly = formatFriendlyGeminiError(error, "story-storyboard");
-      return res.status(friendly.status).json(friendly);
+      return responder.sendError(friendly.status, friendly);
     }
   });
 
-  // 3. Generate Scene Image on Server (Gemini Image Model, chosen aspect ratio, character reference image)
+  // 3. Generate Scene Image on Server (Gemini Image Model, quota-safe retries + TPM limiter + character reference image)
   app.post("/api/story/generate-image", async (req: Request, res: Response) => {
+    const responder = createProgressResponder(req, res);
     try {
       const {
         prompt,
@@ -773,7 +788,7 @@ ${storyInputForPlanner}`;
 
       const cleanPrompt = String(prompt || "").trim();
       if (!cleanPrompt) {
-        return res.status(400).json({
+        return responder.sendError(400, {
           code: "PROMPT_REQUIRED",
           error: "Image prompt is required.",
           errorMm: "ပုံဖန်တီးရန် Prompt စာသား လိုအပ်ပါသည်။",
@@ -798,12 +813,14 @@ ${storyInputForPlanner}`;
         | { inlineData: { data: string; mimeType: string } }
       > = [];
 
+      let hasReferenceImage = false;
       // Attach previous scene image of same main character for visual consistency
       if (typeof referenceImageDataUrl === "string" && referenceImageDataUrl) {
         const refMatch = referenceImageDataUrl.match(
           /^data:(image\/(?:png|jpeg|jpg|webp));base64,([A-Za-z0-9+/=]+)$/i
         );
         if (refMatch) {
+          hasReferenceImage = true;
           parts.push({
             inlineData: {
               mimeType: refMatch[1] === "image/jpg" ? "image/jpeg" : refMatch[1],
@@ -821,104 +838,84 @@ ${storyInputForPlanner}`;
       }
 
       const candidateModels = [
-        "gemini-3.1-flash-lite-image",
-        "gemini-2.5-flash-image",
+        GEMINI_MODELS.IMAGE_PRIMARY,
+        GEMINI_MODELS.IMAGE_FALLBACK,
       ];
 
       let lastErr: unknown = null;
-      const retryDelays = [1800, 4200];
 
       for (const modelName of candidateModels) {
-        let shouldTryNextModel = false;
-
-        for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
-          try {
-            const response = await ai.models.generateContent({
-              model: modelName,
-              contents: { parts },
-              config: {
-                imageConfig: {
-                  aspectRatio: validRatio,
+        try {
+          const response = await callGeminiWithQuota({
+            model: modelName,
+            contextLabel: `story-generate-image:${modelName}`,
+            estimatedInputTokens: estimateInputTokens({
+              text: fullPrompt,
+              imageCount: hasReferenceImage ? 1 : 0,
+            }),
+            onProgress: responder.onProgress,
+            invoke: async () => {
+              const r = await ai.models.generateContent({
+                model: modelName,
+                contents: { parts },
+                config: {
+                  imageConfig: {
+                    aspectRatio: validRatio,
+                  },
                 },
-              },
-            });
+              });
 
-            const candidate = response.candidates?.[0];
-            if (
-              candidate?.finishReason &&
-              String(candidate.finishReason).toUpperCase().includes("SAFETY")
-            ) {
-              throw new Error(
-                `Image generation blocked by safety filter (${candidate.finishReason}).`
-              );
-            }
-
-            const respParts = candidate?.content?.parts ?? [];
-            for (const p of respParts) {
-              if ((p as { thought?: boolean }).thought) continue;
-              if (p.inlineData?.data) {
-                const mime = p.inlineData.mimeType || "image/png";
-                return res.json({
-                  imageDataUrl: `data:${mime};base64,${p.inlineData.data}`,
-                  modelUsed: modelName,
-                  aspectRatio: validRatio,
-                });
+              const candidate = r.candidates?.[0];
+              if (
+                candidate?.finishReason &&
+                String(candidate.finishReason).toUpperCase().includes("SAFETY")
+              ) {
+                throw new Error(
+                  `Image generation blocked by safety filter (${candidate.finishReason}).`
+                );
               }
+              return r;
+            },
+          });
+
+          const respParts = response.candidates?.[0]?.content?.parts ?? [];
+          for (const p of respParts) {
+            if ((p as { thought?: boolean }).thought) continue;
+            if (p.inlineData?.data) {
+              const mime = p.inlineData.mimeType || "image/png";
+              return responder.sendResult({
+                imageDataUrl: `data:${mime};base64,${p.inlineData.data}`,
+                modelUsed: modelName,
+                aspectRatio: validRatio,
+              });
             }
-
-            throw new Error(
-              "Image model completed without returning an image payload."
-            );
-          } catch (err: unknown) {
-            lastErr = err;
-            const raw = err instanceof Error ? err.message : String(err);
-            const lower = raw.toLowerCase();
-
-            // If primary model name is unsupported/not-found on this key/tier, try secondary model name
-            if (
-              lower.includes("not_found") ||
-              lower.includes("not found") ||
-              /\b404\b/.test(lower)
-            ) {
-              shouldTryNextModel = true;
-              break;
-            }
-
-            // Do not retry deterministic billing/permission/safety/free-tier-limit:0 errors
-            if (
-              lower.includes("safety") ||
-              lower.includes("billing") ||
-              lower.includes("limit: 0") ||
-              lower.includes("permission_denied") ||
-              /\b403\b/.test(lower) ||
-              /\b400\b/.test(lower)
-            ) {
-              throw err;
-            }
-
-            const isTransient =
-              /\b(429|500|503|504)\b/.test(lower) ||
-              lower.includes("resource_exhausted") ||
-              lower.includes("quota") ||
-              lower.includes("overloaded") ||
-              lower.includes("timeout") ||
-              lower.includes("unavailable");
-
-            if (!isTransient || attempt >= retryDelays.length) {
-              throw err;
-            }
-
-            await new Promise((r) => setTimeout(r, retryDelays[attempt]));
           }
-        }
 
-        if (!shouldTryNextModel) break;
+          throw new Error(
+            "Image model completed without returning an image payload."
+          );
+        } catch (err: unknown) {
+          lastErr = err;
+          if (err instanceof DailyQuotaExhaustedError) {
+            throw err;
+          }
+          const raw = err instanceof Error ? err.message : String(err);
+          const lower = raw.toLowerCase();
+          if (
+            lower.includes("not_found") ||
+            lower.includes("not found") ||
+            /\b404\b/.test(lower)
+          ) {
+            continue;
+          }
+          throw err;
+        }
       }
 
       throw lastErr || new Error("No image model succeeded.");
     } catch (error: unknown) {
       const friendly = formatImageApiError(error, "story-generate-image");
-      return res.status(friendly.status).json(friendly);
+      return responder.sendError(friendly.status, friendly);
     }
   });
 }

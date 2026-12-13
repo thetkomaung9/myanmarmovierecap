@@ -38,6 +38,11 @@ import {
   recalculateSmartSyncUnits,
 } from '../utils/smartSyncEngine';
 import { synthesizeUnitTtsWithFitCheck } from '../utils/ttsAutoFit';
+import {
+  extractApiErrorPayload,
+  extractRateLimitUrl,
+  fetchWithProgress,
+} from '../utils/streamApiCall';
 import { VideoExportAndVeoModal } from './VideoExportAndVeoModal';
 
 const SAMPLE_SHORT_STORY_MM =
@@ -92,6 +97,7 @@ interface BilingualError {
   en: string;
   mm: string;
   detail?: string;
+  rateLimitUrl?: string;
 }
 
 interface StoryStudioViewProps {
@@ -551,29 +557,40 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
     );
 
     try {
-      const res = await fetch('/api/story/storyboard', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          storyText: cleanText,
-          titleHint,
-          targetMinutes,
-          adaptMode,
-          stylePreset,
-          customStyleText,
-          aspectRatio,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setErrorBox({
-          code: data.code,
-          en: data.error || 'Failed to build Story Bible and storyboard.',
-          mm: data.errorMm || 'Story Bible နှင့် Storyboard ဖန်တီးမှု မအောင်မြင်ပါ။',
-          detail: data.detail,
-        });
-        return;
-      }
+      const data = await fetchWithProgress<{
+        englishTitle?: string;
+        myanmarTitle?: string;
+        category?: RecapCategory;
+        myanmarCategory?: string;
+        detectedLanguage?: 'Burmese' | 'English' | 'Other';
+        storyBible: StoryBible;
+        scenes?: Array<{
+          id: number;
+          burmeseNarration: string;
+          sourceExcerpt: string;
+          charactersPresent: string[];
+          shotType: StoryShotType;
+          motion: StoryCameraMotion;
+          imagePrompt: string;
+          estimatedSeconds: number;
+        }>;
+      }>(
+        '/api/story/storyboard',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            storyText: cleanText,
+            titleHint,
+            targetMinutes,
+            adaptMode,
+            stylePreset,
+            customStyleText,
+            aspectRatio,
+          }),
+        },
+        (msg) => setStoryboardStatusText(msg)
+      );
 
       const nextBible: StoryBible = data.storyBible;
       const nextEnTitle = String(data.englishTitle || titleHint || 'Untitled Story');
@@ -624,9 +641,10 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
         'K-Drama Suspense',
         'Survival & Disaster',
       ];
-      const cat: RecapCategory = validCategories.includes(data.category)
-        ? data.category
-        : 'Sci-Fi & Thriller';
+      const cat: RecapCategory =
+        data.category && validCategories.includes(data.category)
+          ? data.category
+          : 'Sci-Fi & Thriller';
 
       const freshProject: MovieRecapProject = {
         id: newId,
@@ -723,12 +741,17 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
         `Built Story Bible (${nextBible.characters.length} characters) & ${builtUnits.length} chronological scenes.`
       );
     } catch (err: unknown) {
+      const payload = extractApiErrorPayload(err);
       const msg = err instanceof Error ? err.message : 'Storyboard generation failed';
       setErrorBox({
-        code: 'STORYBOARD_ERROR',
-        en: msg,
-        mm: 'Storyboard ဖန်တီးရာတွင် ချိတ်ဆက်မှု အမှားဖြစ်ပေါ်ခဲ့ပါသည်။',
-        detail: msg,
+        code: typeof payload?.code === 'string' ? payload.code : 'STORYBOARD_ERROR',
+        en: typeof payload?.error === 'string' ? payload.error : msg,
+        mm:
+          typeof payload?.errorMm === 'string'
+            ? payload.errorMm
+            : 'Storyboard ဖန်တီးရာတွင် ချိတ်ဆက်မှု အမှားဖြစ်ပေါ်ခဲ့ပါသည်။',
+        detail: typeof payload?.detail === 'string' ? payload.detail : msg,
+        rateLimitUrl: extractRateLimitUrl(payload, msg),
       });
     } finally {
       setIsBuildingStoryboard(false);
@@ -761,7 +784,7 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
     targetScene: AtomicSyncUnit,
     sceneIndex: number,
     refImageDataUrl?: string
-  ): Promise<AtomicSyncUnit> => {
+  ): Promise<{ unit: AtomicSyncUnit; isDailyQuota?: boolean }> => {
     const charDescriptions = storyBible.characters
       .filter((c) =>
         (targetScene.charactersPresent || []).some(
@@ -771,21 +794,28 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
       .map((c) => `${c.name} (${c.age}): ${c.visualDescription}`);
 
     try {
-      const res = await fetch('/api/story/generate-image', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          prompt:
-            targetScene.imagePrompt ||
-            `${storyBible.globalStyleLine}. ${targetScene.source_text || targetScene.translation}`,
-          aspectRatio,
-          styleLine: storyBible.globalStyleLine,
-          referenceImageDataUrl: refImageDataUrl,
-          characterDescriptions: charDescriptions,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.imageDataUrl) {
+      const data = await fetchWithProgress<{ imageDataUrl?: string }>(
+        '/api/story/generate-image',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            prompt:
+              targetScene.imagePrompt ||
+              `${storyBible.globalStyleLine}. ${targetScene.source_text || targetScene.translation}`,
+            aspectRatio,
+            styleLine: storyBible.globalStyleLine,
+            referenceImageDataUrl: refImageDataUrl,
+            characterDescriptions: charDescriptions,
+          }),
+        },
+        (msg) =>
+          setImageGenProgress((prev) => ({
+            ...prev,
+            stage: `Scene ${sceneIndex + 1}: ${msg}`,
+          }))
+      );
+      if (!data.imageDataUrl) {
         const placeholder = buildStyledPlaceholderCardDataUrl(
           sceneIndex + 1,
           myanmarTitleInput || titleHint || 'Story Studio',
@@ -793,25 +823,45 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
           aspectRatio
         );
         return {
-          ...targetScene,
-          imageUrl: placeholder,
-          imageStatus: 'placeholder',
-          imageError: data.error || 'Image generation failed.',
-          imageErrorMm:
-            data.errorMm ||
-            'AI ပုံဖန်တီးမှု မအောင်မြင်ပါ — Placeholder ကတ်ကို အသုံးပြုထားပါသည်။',
+          unit: {
+            ...targetScene,
+            imageUrl: placeholder,
+            imageStatus: 'placeholder',
+            imageError: 'Image model returned empty image payload.',
+            imageErrorMm:
+              'AI ပုံဖန်တီးမှု မအောင်မြင်ပါ — Placeholder ကတ်ကို အသုံးပြုထားပါသည်။',
+          },
         };
       }
 
       return {
-        ...targetScene,
-        imageUrl: String(data.imageDataUrl),
-        imageStatus: 'done',
-        imageError: undefined,
-        imageErrorMm: undefined,
+        unit: {
+          ...targetScene,
+          imageUrl: String(data.imageDataUrl),
+          imageStatus: 'done',
+          imageError: undefined,
+          imageErrorMm: undefined,
+        },
       };
     } catch (err: unknown) {
+      const payload = extractApiErrorPayload(err);
       const msg = err instanceof Error ? err.message : 'Network error generating image';
+      const isDailyQuota = payload?.code === 'DAILY_QUOTA_EXCEEDED';
+      if (isDailyQuota) {
+        setErrorBox({
+          code: 'DAILY_QUOTA_EXCEEDED',
+          en:
+            typeof payload?.error === 'string'
+              ? payload.error
+              : msg,
+          mm:
+            typeof payload?.errorMm === 'string'
+              ? payload.errorMm
+              : 'ယနေ့အတွက် Gemini Free Tier နေ့စဉ် Quota ကုန်သွားပါပြီ။',
+          detail: typeof payload?.detail === 'string' ? payload.detail : msg,
+          rateLimitUrl: extractRateLimitUrl(payload, msg),
+        });
+      }
       const placeholder = buildStyledPlaceholderCardDataUrl(
         sceneIndex + 1,
         myanmarTitleInput || titleHint || 'Story Studio',
@@ -819,17 +869,22 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
         aspectRatio
       );
       return {
-        ...targetScene,
-        imageUrl: placeholder,
-        imageStatus: 'placeholder',
-        imageError: msg,
-        imageErrorMm:
-          'AI ပုံဖန်တီးမှု ချိတ်ဆက်မရပါ — Placeholder ကတ်ကို အသုံးပြုထားပါသည်။',
+        isDailyQuota,
+        unit: {
+          ...targetScene,
+          imageUrl: placeholder,
+          imageStatus: 'placeholder',
+          imageError: typeof payload?.error === 'string' ? payload.error : msg,
+          imageErrorMm:
+            typeof payload?.errorMm === 'string'
+              ? payload.errorMm
+              : 'AI ပုံဖန်တီးမှု ချိတ်ဆက်မရပါ — Placeholder ကတ်ကို အသုံးပြုထားပါသည်။',
+        },
       };
     }
   };
 
-  // Batch generate all scene images: 3 at a time, passing previous scene image of the same main character as reference
+  // Batch generate all scene images: serialized through server TPM limiter, passing previous scene image of same character as reference
   const handleGenerateAllImages = async () => {
     if (isGeneratingImages || scenes.length === 0) return;
     setIsGeneratingImages(true);
@@ -845,7 +900,6 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
     setScenes(working);
 
     const charRefMap = new Map<string, string>();
-    // Seed map from any already-completed real images
     working.forEach((s) => {
       if (s.imageStatus === 'done' && s.imageUrl && s.charactersPresent) {
         s.charactersPresent.forEach((cName) => {
@@ -865,12 +919,12 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
     setImageGenProgress({
       done: 0,
       total: totalToGen,
-      stage: `Generating ${totalToGen} scene images (3 at a time, character-consistent)...`,
+      stage: `Generating ${totalToGen} scene images (quota-safe, character-consistent)...`,
     });
 
     let completed = 0;
+    let stoppedByDailyQuota = false;
 
-    // First anchor pass if Scene 0 has a main character and isn't generated yet so subsequent scenes get its reference image
     if (pendingIndices.length > 1 && (working[pendingIndices[0]].charactersPresent || []).length > 0) {
       const anchorIdx = pendingIndices.shift()!;
       const anchorScene = working[anchorIdx];
@@ -879,7 +933,10 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
         total: totalToGen,
         stage: `Generating lead reference Scene 1/${working.length} for character consistency...`,
       });
-      const resUnit = await generateSingleSceneImage(anchorScene, anchorIdx);
+      const { unit: resUnit, isDailyQuota } = await generateSingleSceneImage(
+        anchorScene,
+        anchorIdx
+      );
       working = working.map((item, i) => (i === anchorIdx ? resUnit : item));
       if (resUnit.imageStatus === 'done' && resUnit.imageUrl) {
         (resUnit.charactersPresent || []).forEach((cName) => {
@@ -894,59 +951,70 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
         total: totalToGen,
         stage: `Generated anchor Scene ${anchorIdx + 1} (${completed}/${totalToGen})`,
       });
+      if (isDailyQuota) stoppedByDailyQuota = true;
     }
 
-    // Remaining scenes in parallel batches of 3
-    for (let start = 0; start < pendingIndices.length; start += 3) {
-      const batch = pendingIndices.slice(start, start + 3);
-      setImageGenProgress({
-        done: completed,
-        total: totalToGen,
-        stage: `Generating Scenes ${batch.map((b) => b + 1).join(', ')} (${completed}/${totalToGen})...`,
-      });
+    if (!stoppedByDailyQuota) {
+      for (let start = 0; start < pendingIndices.length; start += 3) {
+        const batch = pendingIndices.slice(start, start + 3);
+        setImageGenProgress({
+          done: completed,
+          total: totalToGen,
+          stage: `Generating Scenes ${batch.map((b) => b + 1).join(', ')} (${completed}/${totalToGen})...`,
+        });
 
-      const batchResults = await Promise.all(
-        batch.map((idx) => {
-          const sc = working[idx];
-          let refImg: string | undefined;
-          for (const cName of sc.charactersPresent || []) {
-            const found = charRefMap.get(cName.toLowerCase());
-            if (found) {
-              refImg = found;
-              break;
+        const batchResults = await Promise.all(
+          batch.map((idx) => {
+            const sc = working[idx];
+            let refImg: string | undefined;
+            for (const cName of sc.charactersPresent || []) {
+              const found = charRefMap.get(cName.toLowerCase());
+              if (found) {
+                refImg = found;
+                break;
+              }
             }
+            return generateSingleSceneImage(sc, idx, refImg).then((res) => ({
+              idx,
+              ...res,
+            }));
+          })
+        );
+
+        for (const { idx, unit: updated, isDailyQuota } of batchResults) {
+          working = working.map((item, i) => (i === idx ? updated : item));
+          if (updated.imageStatus === 'done' && updated.imageUrl) {
+            (updated.charactersPresent || []).forEach((cName) => {
+              const key = cName.toLowerCase();
+              if (!charRefMap.has(key)) charRefMap.set(key, updated.imageUrl!);
+            });
           }
-          return generateSingleSceneImage(sc, idx, refImg).then((updated) => ({
-            idx,
-            updated,
-          }));
-        })
-      );
-
-      for (const { idx, updated } of batchResults) {
-        working = working.map((item, i) => (i === idx ? updated : item));
-        if (updated.imageStatus === 'done' && updated.imageUrl) {
-          (updated.charactersPresent || []).forEach((cName) => {
-            const key = cName.toLowerCase();
-            if (!charRefMap.has(key)) charRefMap.set(key, updated.imageUrl!);
-          });
+          if (isDailyQuota) stoppedByDailyQuota = true;
+          completed++;
         }
-        completed++;
-      }
 
-      setScenes(working);
-      setImageGenProgress({
-        done: completed,
-        total: totalToGen,
-        stage: `Completed ${completed}/${totalToGen} scenes...`,
-      });
+        setScenes(working);
+        setImageGenProgress({
+          done: completed,
+          total: totalToGen,
+          stage: `Completed ${completed}/${totalToGen} scenes...`,
+        });
+        if (stoppedByDailyQuota) break;
+      }
     }
+
+    // Reset any unattempted generating badges if stopped early on daily quota
+    working = working.map((s) =>
+      s.imageStatus === 'generating' ? { ...s, imageStatus: 'idle' } : s
+    );
 
     persistStoryUpdates(working, storyBible);
     setImageGenProgress({
-      done: totalToGen,
+      done: completed,
       total: totalToGen,
-      stage: `All ${totalToGen} scene visuals processed.`,
+      stage: stoppedByDailyQuota
+        ? 'Stopped early: daily Gemini image quota exhausted.'
+        : `All ${totalToGen} scene visuals processed.`,
     });
     setIsGeneratingImages(false);
   };
@@ -973,7 +1041,7 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
       }
     }
 
-    const updated = await generateSingleSceneImage(target, idx, refImg);
+    const { unit: updated } = await generateSingleSceneImage(target, idx, refImg);
     const next = scenes.map((s, i) => (i === idx ? updated : s));
     persistStoryUpdates(next, storyBible);
     setRegeneratingSceneId(null);
@@ -1026,19 +1094,25 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
       let audioUrl = scene.audioDataUrl;
       let dur = scene.ttsDuration;
       if (!audioUrl) {
-        const res = await fetch('/api/recap/tts', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            text,
-            voicePersona,
-            shortPauses: true,
-            ratePercent: 0,
-          }),
-        });
-        const data = await res.json();
-        if (!res.ok || !data.audioDataUrl) {
-          throw new Error(data.error || 'TTS failed');
+        const data = await fetchWithProgress<{
+          audioDataUrl?: string;
+          durationSeconds?: number;
+        }>(
+          '/api/recap/tts',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              text,
+              voicePersona,
+              shortPauses: true,
+              ratePercent: 0,
+            }),
+          },
+          (msg) => setTtsProgressText(msg)
+        );
+        if (!data.audioDataUrl) {
+          throw new Error('TTS failed to return audio.');
         }
         audioUrl = String(data.audioDataUrl);
         dur = Number(data.durationSeconds) || dur;
@@ -1057,12 +1131,17 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
       await audio.play();
     } catch (err: unknown) {
       setPreviewingSceneId(null);
+      const payload = extractApiErrorPayload(err);
       const msg = err instanceof Error ? err.message : 'Preview TTS failed';
       setErrorBox({
-        code: 'TTS_PREVIEW_ERROR',
-        en: msg,
-        mm: 'အသံနမူနာ ဖွင့်၍မရပါ။',
-        detail: msg,
+        code: typeof payload?.code === 'string' ? payload.code : 'TTS_PREVIEW_ERROR',
+        en: typeof payload?.error === 'string' ? payload.error : msg,
+        mm:
+          typeof payload?.errorMm === 'string'
+            ? payload.errorMm
+            : 'အသံနမူနာ ဖွင့်၍မရပါ။',
+        detail: typeof payload?.detail === 'string' ? payload.detail : msg,
+        rateLimitUrl: extractRateLimitUrl(payload, msg),
       });
     }
   };
@@ -1101,13 +1180,27 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
           fitStatus: 'OK',
         };
       } catch (err: unknown) {
+        const payload = extractApiErrorPayload(err);
         const msg = err instanceof Error ? err.message : 'TTS failed';
         setTtsProgressText(`Scene ${i + 1} TTS error: ${msg}`);
+        if (payload?.code === 'DAILY_QUOTA_EXCEEDED') {
+          setErrorBox({
+            code: 'DAILY_QUOTA_EXCEEDED',
+            en: typeof payload.error === 'string' ? payload.error : msg,
+            mm:
+              typeof payload.errorMm === 'string'
+                ? payload.errorMm
+                : 'ယနေ့အတွက် Gemini Free Tier နေ့စဉ် Quota ကုန်သွားပါပြီ။',
+            detail: typeof payload.detail === 'string' ? payload.detail : msg,
+            rateLimitUrl: extractRateLimitUrl(payload, msg),
+          });
+          break;
+        }
       }
     }
 
     persistStoryUpdates(updated, storyBible);
-    setTtsProgressText(`Burmese TTS ready for all ${updated.length} scenes.`);
+    setTtsProgressText(`Burmese TTS ready for ${updated.filter((u) => Boolean(u.audioDataUrl)).length}/${updated.length} scenes.`);
     setIsSynthesizingAllTts(false);
   };
 
@@ -1412,6 +1505,18 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
               <div className="text-xs text-[#FCA5A5] font-myanmar">
                 {errorBox.mm}
               </div>
+              {errorBox.rateLimitUrl && (
+                <div>
+                  <a
+                    href={errorBox.rateLimitUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#93C5FD] hover:text-white underline"
+                  >
+                    Check Gemini Free Tier Quota &amp; Limits: {errorBox.rateLimitUrl} ↗
+                  </a>
+                </div>
+              )}
               {errorBox.detail && (
                 <div className="text-[11px] font-mono-tabular text-[#FDA4AF]/90 bg-[#271117] border border-[#5C232D] rounded px-2.5 py-1.5 break-words">
                   Detail: {errorBox.detail}

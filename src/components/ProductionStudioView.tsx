@@ -39,6 +39,11 @@ import {
   volumePercentToDb,
 } from '../utils/smartSyncEngine';
 import { synthesizeUnitTtsWithFitCheck } from '../utils/ttsAutoFit';
+import {
+  extractApiErrorPayload,
+  extractRateLimitUrl,
+  fetchWithProgress,
+} from '../utils/streamApiCall';
 
 interface ProductionStudioViewProps {
   project: MovieRecapProject;
@@ -75,6 +80,11 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
   const [isPipelineRunning, setIsPipelineRunning] = useState<boolean>(false);
   const [isMakingFiveMinMp4, setIsMakingFiveMinMp4] = useState<boolean>(false);
   const [pipelineStepLabel, setPipelineStepLabel] = useState<string>('IDLE · READY');
+  const [pipelineError, setPipelineError] = useState<{
+    message: string;
+    messageMm?: string;
+    rateLimitUrl?: string;
+  } | null>(null);
   const [isSynthesizingSegmentId, setIsSynthesizingSegmentId] = useState<number | null>(null);
   const [customVideoObjectUrl, setCustomVideoObjectUrl] = useState<string | null>(
     attachedVideoUrl || project.sourceVideoUrl || null
@@ -283,23 +293,26 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
     if (isPipelineRunning) return;
     stopRequestedRef.current = false;
     setIsPipelineRunning(true);
+    setPipelineError(null);
     setActiveBottomTab('logs');
 
     try {
       // STEP 1: Build Story Context Memory
       setPipelineStepLabel('STEP 1/3 · BUILDING STORY MEMORY');
       appendLog(`🧠 STEP 1 — Building Story Context Memory for "${project.englishTitle}"...`);
-      const ctxRes = await fetch('/api/recap/story-context', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          movieTitle: project.englishTitle,
-          units: project.units,
-          existingMemory: project.storyContext,
-        }),
-      });
-      const ctxData = await ctxRes.json();
-      if (!ctxRes.ok) throw new Error(ctxData.error || 'Story Context request failed');
+      const ctxData = await fetchWithProgress<{ memory?: MovieRecapProject['storyContext'] }>(
+        '/api/recap/story-context',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            movieTitle: project.englishTitle,
+            units: project.units,
+            existingMemory: project.storyContext,
+          }),
+        },
+        (msg) => setPipelineStepLabel(msg)
+      );
 
       const updatedMemory = ctxData.memory || project.storyContext;
       appendLog(
@@ -318,21 +331,26 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
       appendLog(
         `🌐 STEP 2 — Translating ${project.units.length} atomic sync units into natural spoken Burmese...`
       );
-      const trRes = await fetch('/api/recap/translate-batch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          current: project.units,
-          storyContext: updatedMemory,
-          previousContext: [],
-          nextContext: [],
-          mode: project.jobMode || 'recap',
-          targetMinutes: project.targetRecapMinutes,
-          edgeRatePercent: project.edgeRatePercent,
-        }),
-      });
-      const trData = await trRes.json();
-      if (!trRes.ok) throw new Error(trData.error || 'Burmese translation failed');
+      const trData = await fetchWithProgress<{
+        warnings?: string[];
+        items?: Array<{ id: number; translation: string }>;
+      }>(
+        '/api/recap/translate-batch',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            current: project.units,
+            storyContext: updatedMemory,
+            previousContext: [],
+            nextContext: [],
+            mode: project.jobMode || 'recap',
+            targetMinutes: project.targetRecapMinutes,
+            edgeRatePercent: project.edgeRatePercent,
+          }),
+        },
+        (msg) => setPipelineStepLabel(msg)
+      );
 
       if (Array.isArray(trData.warnings)) {
         for (const w of trData.warnings) {
@@ -379,7 +397,14 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
       );
       setPipelineStepLabel('SYNC OK · PLAN READY');
     } catch (err: unknown) {
+      const payload = extractApiErrorPayload(err);
       const msg = err instanceof Error ? err.message : 'Pipeline execution error';
+      const rateLimitUrl = extractRateLimitUrl(payload, msg);
+      setPipelineError({
+        message: typeof payload?.error === 'string' ? payload.error : msg,
+        messageMm: typeof payload?.errorMm === 'string' ? payload.errorMm : undefined,
+        rateLimitUrl,
+      });
       appendLog(`❌ Pipeline Error: ${msg}`);
       setPipelineStepLabel('ERROR · CHECK LOGS');
     } finally {
@@ -605,40 +630,61 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
       if (needsTranslation) {
         setPipelineStepLabel('FITTING BURMESE NARRATION...');
         appendLog('🌐 Generating concise Burmese narration fitted to clip budgets...');
-        const trRes = await fetch('/api/recap/translate-batch', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            current: workingProject.units,
-            storyContext: workingProject.storyContext,
-            previousContext: [],
-            nextContext: [],
-            mode: 'recap',
-            targetMinutes: 5,
-            edgeRatePercent: workingProject.edgeRatePercent,
-          }),
-        });
-        const trData = await trRes.json();
-        if (trRes.ok && Array.isArray(trData.items)) {
-          const map = new Map<number, string>();
-          for (const item of trData.items) {
-            map.set(Number(item.id), String(item.translation || '').trim());
-          }
-          const fitted = mergeSegmentsForRecapWindowFit(
-            workingProject.units.map((u) => ({
-              ...u,
-              translation: map.get(u.id) || u.translation || u.source_text,
-              auditStatus: 'VERIFIED',
-            })),
+        try {
+          const trData = await fetchWithProgress<{
+            items?: Array<{ id: number; translation: string }>;
+          }>(
+            '/api/recap/translate-batch',
             {
-              edgeRatePercent: workingProject.edgeRatePercent,
-              shortPauses: workingProject.overlays.shortPauses,
-              maxVideoSpeed: 1.1,
-              maxVideoSlow: workingProject.maxVideoSlow,
-            }
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                current: workingProject.units,
+                storyContext: workingProject.storyContext,
+                previousContext: [],
+                nextContext: [],
+                mode: 'recap',
+                targetMinutes: 5,
+                edgeRatePercent: workingProject.edgeRatePercent,
+              }),
+            },
+            (msg) => setPipelineStepLabel(msg)
           );
-          workingProject = { ...workingProject, units: fitted };
-          onUpdateProject(workingProject);
+          if (Array.isArray(trData.items)) {
+            const map = new Map<number, string>();
+            for (const item of trData.items) {
+              map.set(Number(item.id), String(item.translation || '').trim());
+            }
+            const fitted = mergeSegmentsForRecapWindowFit(
+              workingProject.units.map((u) => ({
+                ...u,
+                translation: map.get(u.id) || u.translation || u.source_text,
+                auditStatus: 'VERIFIED',
+              })),
+              {
+                edgeRatePercent: workingProject.edgeRatePercent,
+                shortPauses: workingProject.overlays.shortPauses,
+                maxVideoSpeed: 1.1,
+                maxVideoSlow: workingProject.maxVideoSlow,
+              }
+            );
+            workingProject = { ...workingProject, units: fitted };
+            onUpdateProject(workingProject);
+          }
+        } catch (trErr) {
+          const payload = extractApiErrorPayload(trErr);
+          const msg = trErr instanceof Error ? trErr.message : 'Translation failed';
+          const rateLimitUrl = extractRateLimitUrl(payload, msg);
+          setPipelineError({
+            message: typeof payload?.error === 'string' ? payload.error : msg,
+            messageMm: typeof payload?.errorMm === 'string' ? payload.errorMm : undefined,
+            rateLimitUrl,
+          });
+          appendLog(`❌ Narration Error: ${msg}`);
+          if (payload?.code === 'DAILY_QUOTA_EXCEEDED') {
+            setPipelineStepLabel('DAILY QUOTA EXCEEDED');
+            return;
+          }
         }
       } else {
         onUpdateProject(workingProject);
@@ -787,6 +833,27 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
           </button>
         </div>
       </div>
+
+      {pipelineError && (
+        <div className="p-3.5 rounded-xl bg-[#3B1D24] border border-[#7F2D3B] text-xs space-y-1.5">
+          <div className="font-semibold text-[#FECACA]">{pipelineError.message}</div>
+          {pipelineError.messageMm && (
+            <div className="text-[#FCA5A5] font-myanmar">{pipelineError.messageMm}</div>
+          )}
+          {pipelineError.rateLimitUrl && (
+            <div>
+              <a
+                href={pipelineError.rateLimitUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 font-semibold text-[#93C5FD] hover:text-white underline"
+              >
+                Check Gemini Free Tier Quota &amp; Limits: {pipelineError.rateLimitUrl} ↗
+              </a>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* YOUTUBE SERVER DOWNLOAD FALLBACK BANNER (shown only when server download failed and no local MP4 attached) */}
       {isYoutubeProject && !effectiveStudioVideoUrl && (

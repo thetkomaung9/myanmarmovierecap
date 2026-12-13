@@ -50,6 +50,11 @@ import {
   convertWebmToMp4,
   pickMp4OrWebmRecorderMime,
 } from '../utils/mp4Transcoder';
+import {
+  extractApiErrorPayload,
+  extractRateLimitUrl,
+  fetchWithProgress,
+} from '../utils/streamApiCall';
 
 interface VideoExportAndVeoModalProps {
   isOpen: boolean;
@@ -153,6 +158,7 @@ export const VideoExportAndVeoModal: React.FC<VideoExportAndVeoModalProps> = ({
   const [renderedVideoUrl, setRenderedVideoUrl] = useState<string | null>(null);
   const [renderedFileName, setRenderedFileName] = useState<string>('');
   const [renderError, setRenderError] = useState<string | null>(null);
+  const [renderRateLimitUrl, setRenderRateLimitUrl] = useState<string | null>(null);
 
   // --- VEO 3 VIDEO GENERATION STATE (veo-3.1-fast-generate-preview) ---
   const [veoPrompt, setVeoPrompt] = useState<string>(
@@ -531,6 +537,7 @@ export const VideoExportAndVeoModal: React.FC<VideoExportAndVeoModalProps> = ({
     setRenderProgressPercent(2);
     setRenderEtaText('Calculating...');
     setRenderError(null);
+    setRenderRateLimitUrl(null);
     if (renderedVideoUrl) {
       URL.revokeObjectURL(renderedVideoUrl);
       setRenderedVideoUrl(null);
@@ -598,7 +605,17 @@ export const VideoExportAndVeoModal: React.FC<VideoExportAndVeoModalProps> = ({
                   fitStatus: fitRes.fitStatus,
                 };
               }
-            } catch {
+            } catch (ttsErr) {
+              const payload = extractApiErrorPayload(ttsErr);
+              if (payload?.code === 'DAILY_QUOTA_EXCEEDED') {
+                const msg =
+                  typeof payload.error === 'string'
+                    ? payload.error
+                    : 'Daily Gemini Free Tier quota exhausted.';
+                setRenderError(msg);
+                setRenderRateLimitUrl(extractRateLimitUrl(payload, msg) || 'https://ai.dev/rate-limit');
+                break;
+              }
               // Continue rendering even if one segment's TTS request is skipped
             }
           }
@@ -1658,15 +1675,25 @@ export const VideoExportAndVeoModal: React.FC<VideoExportAndVeoModalProps> = ({
           'Paid Veo key not attached — switching to Free Studio Motion Video Synthesizer (gemini-3.8-flash + Burmese TTS)...'
         );
 
-        const scriptRes = await fetch('/api/recap/free-scene-script', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            prompt: cleanPrompt,
-            movieTitle: project.englishTitle,
-          }),
-        });
-        const scriptData = scriptRes.ok ? await scriptRes.json() : { shots: [] };
+        const scriptData = await fetchWithProgress<{
+          shots?: Array<{
+            shotTitle: string;
+            englishNarration: string;
+            burmeseNarration: string;
+            accentHex: string;
+          }>;
+        }>(
+          '/api/recap/free-scene-script',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              prompt: cleanPrompt,
+              movieTitle: project.englishTitle,
+            }),
+          },
+          (msg) => setVeoStatusLog(msg)
+        ).catch(() => ({ shots: [] }));
         const shots: Array<{
           shotTitle: string;
           englishNarration: string;
@@ -1732,27 +1759,28 @@ export const VideoExportAndVeoModal: React.FC<VideoExportAndVeoModalProps> = ({
           // Synthesize Burmese TTS for the shot if available
           let shotDurSec = 2.4;
           try {
-            const ttsRes = await fetch('/api/recap/tts', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                text: shot.burmeseNarration,
-                voicePersona: project.voicePersona,
-                shortPauses: true,
-              }),
-            });
-            if (ttsRes.ok) {
-              const ttsData = await ttsRes.json();
-              if (ttsData.audioDataUrl) {
-                const wavResp = await fetch(ttsData.audioDataUrl);
-                const arrBuf = await wavResp.arrayBuffer();
-                const audioBuf = await audioCtx.decodeAudioData(arrBuf);
-                const src = audioCtx.createBufferSource();
-                src.buffer = audioBuf;
-                src.connect(destNode);
-                src.start();
-                shotDurSec = Math.min(4.5, Math.max(2.2, audioBuf.duration));
-              }
+            const ttsData = await fetchWithProgress<{ audioDataUrl?: string }>(
+              '/api/recap/tts',
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  text: shot.burmeseNarration,
+                  voicePersona: project.voicePersona,
+                  shortPauses: true,
+                }),
+              },
+              (msg) => setVeoStatusLog(msg)
+            );
+            if (ttsData.audioDataUrl) {
+              const wavResp = await fetch(ttsData.audioDataUrl);
+              const arrBuf = await wavResp.arrayBuffer();
+              const audioBuf = await audioCtx.decodeAudioData(arrBuf);
+              const src = audioCtx.createBufferSource();
+              src.buffer = audioBuf;
+              src.connect(destNode);
+              src.start();
+              shotDurSec = Math.min(4.5, Math.max(2.2, audioBuf.duration));
             }
           } catch {
             // Keep visual shot duration
@@ -2115,8 +2143,18 @@ export const VideoExportAndVeoModal: React.FC<VideoExportAndVeoModalProps> = ({
               ) : null}
 
               {renderError && (
-                <div className="p-3 rounded-lg bg-[#3B1D24] border border-[#6E303D] text-xs text-[#FCA5A5]">
-                  {renderError}
+                <div className="p-3 rounded-lg bg-[#3B1D24] border border-[#6E303D] text-xs text-[#FCA5A5] space-y-1">
+                  <div>{renderError}</div>
+                  {renderRateLimitUrl && (
+                    <a
+                      href={renderRateLimitUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-block font-semibold text-[#93C5FD] hover:text-white underline"
+                    >
+                      Check Gemini Free Tier Quota &amp; Limits: {renderRateLimitUrl} ↗
+                    </a>
+                  )}
                 </div>
               )}
 

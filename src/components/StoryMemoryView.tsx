@@ -2,6 +2,11 @@ import React, { useState } from 'react';
 import { Sparkles, Plus, Trash2 } from 'lucide-react';
 import { MovieRecapProject } from '../data/recapCatalog';
 import { StoryContextMemory } from '../utils/smartSyncEngine';
+import {
+  extractApiErrorPayload,
+  extractRateLimitUrl,
+  fetchWithProgress,
+} from '../utils/streamApiCall';
 
 interface StoryMemoryViewProps {
   project: MovieRecapProject;
@@ -65,6 +70,7 @@ export const StoryMemoryView: React.FC<StoryMemoryViewProps> = ({
   const [newInputs, setNewInputs] = useState<Record<string, string>>({});
   const [isRebuilding, setIsRebuilding] = useState(false);
   const [statusNote, setStatusNote] = useState<string | null>(null);
+  const [statusRateLimitUrl, setStatusRateLimitUrl] = useState<string | null>(null);
 
   const handleAddEntry = (sectionKey: keyof StoryContextMemory) => {
     const val = (newInputs[sectionKey] || '').trim();
@@ -95,18 +101,21 @@ export const StoryMemoryView: React.FC<StoryMemoryViewProps> = ({
     if (isRebuilding) return;
     setIsRebuilding(true);
     setStatusNote(null);
+    setStatusRateLimitUrl(null);
     try {
-      const res = await fetch('/api/recap/story-context', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          movieTitle: project.englishTitle,
-          units: project.units,
-          existingMemory: project.storyContext,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to rebuild Story Context');
+      const data = await fetchWithProgress<{ memory?: StoryContextMemory }>(
+        '/api/recap/story-context',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            movieTitle: project.englishTitle,
+            units: project.units,
+            existingMemory: project.storyContext,
+          }),
+        },
+        (msg) => setStatusNote(msg)
+      );
       if (data.memory) {
         onUpdateProject({
           ...project,
@@ -117,9 +126,10 @@ export const StoryMemoryView: React.FC<StoryMemoryViewProps> = ({
         );
       }
     } catch (err: unknown) {
-      setStatusNote(
-        err instanceof Error ? err.message : 'Story Context update failed'
-      );
+      const payload = extractApiErrorPayload(err);
+      const msg = err instanceof Error ? err.message : 'Story Context update failed';
+      setStatusNote(typeof payload?.error === 'string' ? payload.error : msg);
+      setStatusRateLimitUrl(extractRateLimitUrl(payload, msg) || null);
     } finally {
       setIsRebuilding(false);
     }
@@ -156,8 +166,18 @@ export const StoryMemoryView: React.FC<StoryMemoryViewProps> = ({
       </div>
 
       {statusNote && (
-        <div className="border border-[#2B3548] bg-[#131926] rounded-lg px-4 py-3 text-xs text-white">
-          {statusNote}
+        <div className="border border-[#2B3548] bg-[#131926] rounded-lg px-4 py-3 text-xs text-white space-y-1">
+          <div>{statusNote}</div>
+          {statusRateLimitUrl && (
+            <a
+              href={statusRateLimitUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-block font-semibold text-[#93C5FD] hover:text-white underline"
+            >
+              Check Gemini Free Tier Quota &amp; Limits: {statusRateLimitUrl} ↗
+            </a>
+          )}
         </div>
       )}
 

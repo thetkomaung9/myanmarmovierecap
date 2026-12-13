@@ -4,6 +4,7 @@ import {
   StoryContextMemory,
   computeBurmeseCharBudget,
 } from './smartSyncEngine';
+import { fetchWithProgress } from './streamApiCall';
 
 export interface TtsFitResult {
   translation: string;
@@ -72,24 +73,23 @@ export async function synthesizeUnitTtsWithFitCheck(params: {
   let shortenAttempts = 0;
 
   const callTts = async (textToSpeak: string, extraRatePercent = 0) => {
-    const res = await fetch('/api/recap/tts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        text: textToSpeak,
-        voicePersona,
-        shortPauses,
-        ratePercent: edgeRatePercent + extraRatePercent,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      const errObj = new Error(data.error || 'TTS synthesis failed') as Error & {
-        payload?: Record<string, unknown>;
-      };
-      errObj.payload = data;
-      throw errObj;
-    }
+    const data = await fetchWithProgress<{
+      audioDataUrl?: string;
+      durationSeconds?: number;
+    }>(
+      '/api/recap/tts',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: textToSpeak,
+          voicePersona,
+          shortPauses,
+          ratePercent: edgeRatePercent + extraRatePercent,
+        }),
+      },
+      (msg) => onStatus?.(msg)
+    );
     const audioDataUrl = String(data.audioDataUrl || '');
     const measuredWav = audioDataUrl
       ? measureWavDataUrlDuration(audioDataUrl)
@@ -116,20 +116,22 @@ export async function synthesizeUnitTtsWithFitCheck(params: {
     );
 
     try {
-      const shortenRes = await fetch('/api/recap/shorten-line', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sourceText: unit.source_text,
-          currentBurmese: currentText,
-          clipDurationSec,
-          maxBurmeseChars,
-          actualAudioDurationSec: rawDuration,
-          storyContext,
-        }),
-      });
-      if (!shortenRes.ok) break;
-      const shortenData = await shortenRes.json();
+      const shortenData = await fetchWithProgress<{ translation?: string }>(
+        '/api/recap/shorten-line',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sourceText: unit.source_text,
+            currentBurmese: currentText,
+            clipDurationSec,
+            maxBurmeseChars,
+            actualAudioDurationSec: rawDuration,
+            storyContext,
+          }),
+        },
+        (msg) => onStatus?.(msg)
+      );
       const candidate = String(shortenData.translation || '').trim();
       if (!candidate || candidate === currentText) break;
 
