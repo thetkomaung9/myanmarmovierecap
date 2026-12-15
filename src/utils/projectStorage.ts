@@ -1,7 +1,8 @@
-import { MovieRecapProject } from '../data/recapCatalog';
+import { MovieRecapProject, StorySeriesMeta } from '../data/recapCatalog';
 
 const USER_PROJECTS_STORAGE_KEY = 'recapmm_user_projects_v1';
 const SHOW_DEMO_STORAGE_KEY = 'recapmm_show_demo_projects_v1';
+const STORY_SERIES_STORAGE_KEY = 'recapmm_story_series_v1';
 
 const VIDEO_DB_NAME = 'recapmm_media_db_v1';
 const VIDEO_STORE_NAME = 'uploaded_videos';
@@ -204,4 +205,69 @@ export async function deleteUploadedVideoBlob(projectId: string): Promise<void> 
   } catch {
     // Ignore IndexedDB error
   }
+}
+
+export function loadStorySeriesFromLocal(): StorySeriesMeta[] {
+  try {
+    const raw = window.localStorage.getItem(STORY_SERIES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return parsed.filter((s) => s && typeof s.id === 'string');
+    }
+  } catch {
+    // Ignore storage parse error
+  }
+  return [];
+}
+
+export function saveStorySeriesToLocal(seriesList: StorySeriesMeta[]): void {
+  try {
+    window.localStorage.setItem(
+      STORY_SERIES_STORAGE_KEY,
+      JSON.stringify(seriesList.slice(0, 30))
+    );
+  } catch {
+    // Ignore storage quota error
+  }
+}
+
+export function mergeSeriesWithProjects(
+  localSeries: StorySeriesMeta[],
+  projects: MovieRecapProject[]
+): StorySeriesMeta[] {
+  const map = new Map<string, StorySeriesMeta>();
+  for (const s of localSeries) {
+    if (s && s.id) map.set(s.id, s);
+  }
+  for (const p of projects) {
+    if (!p.seriesId) continue;
+    if (!map.has(p.seriesId)) {
+      map.set(p.seriesId, {
+        id: p.seriesId,
+        titleEn: p.seriesTitleEn || p.englishTitle || 'Story Series',
+        titleMm: p.seriesTitleMm || p.myanmarTitle || 'ဇာတ်လမ်းတွဲ',
+        episodeCount: p.totalEpisodes || 1,
+        minutesPerEpisode: p.targetRecapMinutes || 3,
+        detectedLanguage: p.storyDetectedLanguage,
+        adaptMode: p.storyAdaptMode,
+        voicePersona: p.voicePersona,
+        ttsEngine: p.ttsEngine,
+        outputRatio: p.overlays?.outputRatio || '16:9',
+        stylePreset: p.storyStylePreset || 'watercolor_storybook',
+        customStyleText: p.storyCustomStyle || '',
+        storyBible: p.storyBible || {
+          characters: [],
+          locations: [],
+          era: '',
+          globalStyleLine: '',
+          summary: '',
+        },
+        createdAt: new Date().toISOString(),
+      });
+    }
+  }
+  return Array.from(map.values()).sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
 }

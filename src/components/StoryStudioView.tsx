@@ -22,27 +22,37 @@ import {
   ArrowDown,
   Wand2,
   Save,
+  Layers,
 } from 'lucide-react';
-import { MovieRecapProject, RecapCategory } from '../data/recapCatalog';
+import {
+  MovieRecapProject,
+  RecapCategory,
+  StorySeriesMeta,
+} from '../data/recapCatalog';
 import {
   AtomicSyncUnit,
   EdgeVoiceId,
-  OutputRatio,
   StoryBible,
-  StoryBibleCharacter,
   StoryCameraMotion,
   StoryShotType,
   buildSrtContent,
   compressImageFileToDataUrl,
   formatShortTime,
+  mmNumber,
   recalculateSmartSyncUnits,
 } from '../utils/smartSyncEngine';
+import {
+  loadStorySeriesFromLocal,
+  mergeSeriesWithProjects,
+  saveStorySeriesToLocal,
+} from '../utils/projectStorage';
 import { synthesizeUnitTtsWithFitCheck } from '../utils/ttsAutoFit';
 import {
   extractApiErrorPayload,
   extractRateLimitUrl,
   fetchWithProgress,
 } from '../utils/streamApiCall';
+import { EpisodeSeriesPanel } from './EpisodeSeriesPanel';
 import { VideoExportAndVeoModal } from './VideoExportAndVeoModal';
 
 const SAMPLE_SHORT_STORY_MM =
@@ -254,10 +264,30 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
     activeStory?.storyCustomStyle || ''
   );
 
+  const [storyTab, setStoryTab] = useState<'single' | 'episodes'>('single');
   const [uploadedDocName, setUploadedDocName] = useState<string>('');
+  const [uploadedDocPageCount, setUploadedDocPageCount] = useState<number | null>(
+    null
+  );
+  const [isEstimatedPageCount, setIsEstimatedPageCount] =
+    useState<boolean>(false);
   const [isExtractingDoc, setIsExtractingDoc] = useState<boolean>(false);
   const [isBuildingStoryboard, setIsBuildingStoryboard] = useState<boolean>(false);
   const [storyboardStatusText, setStoryboardStatusText] = useState<string>('');
+  const [episodeSplitCount, setEpisodeSplitCount] = useState<number>(5);
+  const [episodeMinutesPerEp, setEpisodeMinutesPerEp] = useState<number>(3);
+  const [isSplittingEpisodes, setIsSplittingEpisodes] = useState<boolean>(false);
+  const [splitStatusText, setSplitStatusText] = useState<string>('');
+  const [seriesList, setSeriesList] = useState<StorySeriesMeta[]>(() =>
+    mergeSeriesWithProjects(loadStorySeriesFromLocal(), storyProjects)
+  );
+  const [selectedSeriesId, setSelectedSeriesId] = useState<string>(() => {
+    const initial = mergeSeriesWithProjects(
+      loadStorySeriesFromLocal(),
+      storyProjects
+    );
+    return initial[0]?.id || '';
+  });
   const [errorBox, setErrorBox] = useState<BilingualError | null>(null);
 
   // Active Story Bible & Scenes Editor State
@@ -361,7 +391,30 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
     }
   }, [activeProject?.id]);
 
+  // Keep series list merged with server-hydrated & updated storyProjects
+  useEffect(() => {
+    setSeriesList((prev) => {
+      const merged = mergeSeriesWithProjects(prev, storyProjects);
+      saveStorySeriesToLocal(merged);
+      return merged;
+    });
+  }, [storyProjects]);
+
+  const handleUpdateSeries = (updatedSeries: StorySeriesMeta) => {
+    setSeriesList((prev) => {
+      const exists = prev.some((s) => s.id === updatedSeries.id);
+      const next = exists
+        ? prev.map((s) => (s.id === updatedSeries.id ? updatedSeries : s))
+        : [updatedSeries, ...prev];
+      saveStorySeriesToLocal(next);
+      return next;
+    });
+  };
+
   const detectedLanguage = detectLanguageClient(storyText);
+  const effectivePageCount =
+    uploadedDocPageCount ??
+    Math.max(1, Math.ceil(Math.max(1, storyText.trim().length) / 1800));
 
   const persistStoryUpdates = (
     nextScenes: AtomicSyncUnit[],
@@ -491,6 +544,37 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
     setStoryBible(nextBible);
     setCurrentProject(updated);
     onCreateOrUpdateStoryProject(updated, { selectAsActive: true });
+
+    // If editing an episode inside a series, keep the shared Story Bible synced across the whole series
+    if (updated.seriesId) {
+      const parentSeries = seriesList.find((s) => s.id === updated.seriesId);
+      if (parentSeries) {
+        handleUpdateSeries({ ...parentSeries, storyBible: nextBible });
+      }
+      storyProjects
+        .filter(
+          (p) => p.seriesId === updated.seriesId && p.id !== updated.id
+        )
+        .forEach((sib) => {
+          onCreateOrUpdateStoryProject(
+            {
+              ...sib,
+              storyBible: nextBible,
+              storyContext: {
+                ...sib.storyContext,
+                characters: nextBible.characters.map(
+                  (c) => `${c.name} (${c.age}): ${c.visualDescription}`
+                ),
+                places: nextBible.locations,
+                terms: [nextBible.era, nextBible.globalStyleLine].filter(Boolean),
+                name_consistency: nextBible.characters.map((c) => c.name),
+              },
+            },
+            { selectAsActive: false }
+          );
+        });
+    }
+
     return updated;
   };
 
@@ -523,7 +607,15 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
         });
         return;
       }
-      setStoryText(String(data.text || ''));
+      const extractedText = String(data.text || '');
+      setStoryText(extractedText);
+      const parsedPages = Number(data.pageCount);
+      setUploadedDocPageCount(
+        Number.isFinite(parsedPages) && parsedPages > 0
+          ? parsedPages
+          : Math.max(1, Math.ceil(extractedText.length / 1800))
+      );
+      setIsEstimatedPageCount(Boolean(data.isEstimatedPageCount));
       if (!titleHint.trim()) {
         const cleanTitle = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
         setTitleHint(cleanTitle);
@@ -538,6 +630,218 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
       });
     } finally {
       setIsExtractingDoc(false);
+    }
+  };
+
+  // 1B. Split full story/book into N consecutive episodes & create linked StorySeriesMeta
+  const handleSplitIntoEpisodes = async () => {
+    const cleanText = storyText.trim();
+    if (cleanText.length < 20) {
+      setErrorBox({
+        code: 'STORY_TEXT_REQUIRED',
+        en: 'Please paste a story or upload a .txt / .docx / .pdf / .epub book first.',
+        mm: 'အပိုင်းခွဲရန် ပုံပြင် သို့မဟုတ် ဝတ္ထုစာသားကို ဦးစွာ ထည့်သွင်းပေးပါ။',
+      });
+      return;
+    }
+
+    const safeCount = Math.max(1, Math.min(20, Math.round(episodeSplitCount || 5)));
+    const safeMinutes = Math.max(1, Math.min(15, Math.round(episodeMinutesPerEp || 3)));
+
+    setErrorBox(null);
+    setIsSplittingEpisodes(true);
+    setSplitStatusText(
+      `Splitting full story into ${safeCount} consecutive episodes (${safeMinutes} min/ep)...`
+    );
+
+    try {
+      const episodes = await fetchWithProgress<
+        Array<{
+          number: number;
+          titleMm: string;
+          titleEn: string;
+          summary: string;
+          text: string;
+        }>
+      >(
+        '/api/story/episodes',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            text: cleanText,
+            episodeCount: safeCount,
+            minutesPerEpisode: safeMinutes,
+            language: detectedLanguage,
+          }),
+        },
+        (msg) => setSplitStatusText(msg)
+      );
+
+      if (!Array.isArray(episodes) || episodes.length === 0) {
+        throw new Error('Server did not return any episodes.');
+      }
+
+      const seriesId = `series_${Date.now()}`;
+      const fallbackEn =
+        titleHint.trim() ||
+        uploadedDocName.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ') ||
+        'Story Series';
+      const fallbackMm =
+        myanmarTitleInput.trim() ||
+        (detectedLanguage === 'Burmese' ? fallbackEn : `${fallbackEn} (ဇာတ်လမ်းတွဲ)`);
+
+      const presetObj = VISUAL_STYLE_PRESETS.find((p) => p.id === stylePreset);
+      const initialStyleLine = [
+        presetObj ? `${presetObj.label} (${presetObj.desc})` : stylePreset,
+        customStyleText.trim(),
+      ]
+        .filter(Boolean)
+        .join(', ');
+
+      const sharedBible: StoryBible = {
+        characters: [],
+        locations: [],
+        era: '',
+        globalStyleLine: initialStyleLine,
+        summary: episodes.map((e) => e.summary).filter(Boolean).slice(0, 3).join(' · '),
+      };
+
+      const newSeries: StorySeriesMeta = {
+        id: seriesId,
+        titleEn: fallbackEn,
+        titleMm: fallbackMm,
+        sourceFileName: uploadedDocName || undefined,
+        sourceCharCount: cleanText.length,
+        sourcePageCount: effectivePageCount,
+        episodeCount: episodes.length,
+        minutesPerEpisode: safeMinutes,
+        detectedLanguage,
+        adaptMode,
+        voicePersona,
+        ttsEngine,
+        outputRatio: aspectRatio,
+        stylePreset,
+        customStyleText,
+        storyBible: sharedBible,
+        createdAt: new Date().toISOString(),
+      };
+
+      const totalEps = episodes.length;
+      for (const ep of episodes) {
+        const epNum = Math.max(1, Number(ep.number) || 1);
+        const mmEpTag = `အပိုင်း (${mmNumber(epNum)})`;
+        const isLastEp = epNum >= totalEps;
+        const epProject: MovieRecapProject = {
+          id: `${seriesId}_ep_${String(epNum).padStart(2, '0')}`,
+          englishTitle: ep.titleEn || `Episode ${epNum}`,
+          myanmarTitle: ep.titleMm || mmEpTag,
+          category: 'Sci-Fi & Thriller',
+          myanmarCategory: 'ပုံပြင်နှင့် ဝတ္ထု',
+          subgenres: ['Story Series', stylePreset],
+          releaseYear: new Date().getFullYear(),
+          director: 'Story Studio AI',
+          originCountry: detectedLanguage === 'Burmese' ? 'Myanmar' : 'Global',
+          sourceDurationMinutes: safeMinutes,
+          recapDurationMinutes: safeMinutes,
+          episodeCount: 1,
+          voicePersona,
+          ttsEngine,
+          edgeRatePercent: 0,
+          maxVideoSpeed: 1.05,
+          maxVideoSlow: 1.0,
+          syncStatus: 'Published Ready',
+          syncAccuracyPercent: 100,
+          thumbnailUrl: '',
+          loglineEn: ep.summary || ep.titleEn,
+          loglineMm: ep.summary || ep.titleMm,
+          storyContext: {
+            characters: [],
+            relationships: [],
+            places: [],
+            terms: [initialStyleLine].filter(Boolean),
+            plot_state: [ep.summary].filter(Boolean),
+            name_consistency: [],
+            unresolved: [],
+          },
+          overlays: {
+            zoomFactor: 1.0,
+            mirrorVideo: false,
+            voiceVolumePercent: 130,
+            shortPauses: true,
+            outputRatio: aspectRatio,
+            frameFill: 'crop',
+            blurStrength: 18,
+            blurBoxes: [],
+            titleText: `${fallbackMm} · ${mmEpTag}`,
+            titleSize: 48,
+            titlePos: [0.5, 0.08],
+            logoEnabled: false,
+            logoTextOrUrl: 'Story Studio',
+            logoPos: [0.88, 0.08],
+            logoWidthFrac: 0.14,
+            logoOpacity: 0.9,
+            extraText: mmEpTag,
+            extraTextSize: 30,
+            extraTextOpacity: 0.95,
+            extraTextPos: [0.14, 0.86],
+            episodeSplitMinutes: safeMinutes,
+            currentEpisodeIndex: epNum,
+            exportResolution: '1080p',
+            subtitleSize: 'M',
+            subtitleStyle: 'outline',
+            introCardEnabled: true,
+            outroCardEnabled: true,
+            outroSubscribeText: isLastEp
+              ? 'ဇာတ်သိမ်းပိုင်း'
+              : 'နောက်အပိုင်း ဆက်ကြည့်ပါ',
+            duckOriginalAudio: true,
+            bgmVolumePercent: 18,
+            bgmFadeEnabled: true,
+          },
+          units: [],
+          isDemo: false,
+          jobMode: 'story',
+          targetRecapMinutes: safeMinutes,
+          autoDubbing: true,
+          sourceType: 'story',
+          storyBible: sharedBible,
+          storyStylePreset: stylePreset,
+          storyCustomStyle: customStyleText,
+          storyAdaptMode: adaptMode,
+          storyDetectedLanguage: detectedLanguage,
+          storyRawText: ep.text,
+          seriesId,
+          seriesTitleEn: fallbackEn,
+          seriesTitleMm: fallbackMm,
+          episodeNumber: epNum,
+          totalEpisodes: totalEps,
+          episodeSummary: ep.summary,
+        };
+        onCreateOrUpdateStoryProject(epProject, { selectAsActive: false });
+      }
+
+      handleUpdateSeries(newSeries);
+      setSelectedSeriesId(seriesId);
+      setSplitStatusText(
+        `Created ${episodes.length}-episode series "${fallbackEn}".`
+      );
+      setStoryTab('episodes');
+    } catch (err: unknown) {
+      const payload = extractApiErrorPayload(err);
+      const msg = err instanceof Error ? err.message : 'Episode splitting failed';
+      setErrorBox({
+        code: typeof payload?.code === 'string' ? payload.code : 'EPISODES_ERROR',
+        en: typeof payload?.error === 'string' ? payload.error : msg,
+        mm:
+          typeof payload?.errorMm === 'string'
+            ? payload.errorMm
+            : 'ဇာတ်လမ်းအပိုင်းခွဲခြင်း မအောင်မြင်ပါ။',
+        detail: typeof payload?.detail === 'string' ? payload.detail : msg,
+        rateLimitUrl: extractRateLimitUrl(payload, msg),
+      });
+    } finally {
+      setIsSplittingEpisodes(false);
     }
   };
 
@@ -1506,6 +1810,40 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
         </div>
       </section>
 
+      {/* Story Studio Sub-Tabs: Single Story vs Episode Series */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-[#1E2430] pb-3">
+        <button
+          type="button"
+          onClick={() => setStoryTab('single')}
+          className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 cursor-pointer transition-colors font-myanmar ${
+            storyTab === 'single'
+              ? 'bg-[#3B82F6] text-white'
+              : 'bg-[#11151E] border border-[#242B3A] text-[#94A3B8] hover:text-white'
+          }`}
+        >
+          <BookOpen className="w-3.5 h-3.5" />
+          <span>Single Story · ဇာတ်လမ်းတစ်ပုဒ်</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStoryTab('episodes')}
+          className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 cursor-pointer transition-colors font-myanmar ${
+            storyTab === 'episodes'
+              ? 'bg-[#3B82F6] text-white'
+              : 'bg-[#11151E] border border-[#242B3A] text-[#94A3B8] hover:text-white'
+          }`}
+        >
+          <Layers className="w-3.5 h-3.5" />
+          <span>Episodes / အပိုင်းများ</span>
+          {seriesList.length > 0 && (
+            <span className="px-1.5 py-0.5 rounded bg-black/25 text-[10px] font-mono-tabular">
+              {seriesList.length}
+            </span>
+          )}
+        </button>
+      </div>
+
       {/* Bilingual Error Banner */}
       {errorBox && (
         <div className="p-4 rounded-xl bg-[#3B1D24] border border-[#7F2D3B] space-y-1.5">
@@ -1540,6 +1878,23 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
           </div>
         </div>
       )}
+
+      {storyTab === 'episodes' ? (
+        <EpisodeSeriesPanel
+          seriesList={seriesList}
+          selectedSeriesId={selectedSeriesId}
+          onSelectSeries={(id) => setSelectedSeriesId(id)}
+          onUpdateSeries={handleUpdateSeries}
+          storyProjects={storyProjects}
+          onSaveEpisodeProject={onCreateOrUpdateStoryProject}
+          onOpenEpisodeInEditor={(epProjectId) => {
+            onSelectStoryProject(epProjectId);
+            setStoryTab('single');
+          }}
+          onSwitchToInputTab={() => setStoryTab('single')}
+        />
+      ) : (
+        <>
 
       {/* 1. STORY INPUT & SETTINGS WORKSPACE */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -1620,13 +1975,109 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
           />
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#94A3B8] font-mono-tabular">
-            <span>
-              Characters: <strong className="text-white">{storyText.length.toLocaleString()}</strong>
-            </span>
+            <div className="flex flex-wrap items-center gap-3">
+              <span>
+                Pages:{' '}
+                <strong className="text-white">
+                  {isEstimatedPageCount ? `~${effectivePageCount}` : effectivePageCount}
+                </strong>
+              </span>
+              <span>
+                Characters:{' '}
+                <strong className="text-white">{storyText.length.toLocaleString()}</strong>
+              </span>
+            </div>
             <span>
               Auto-Detected Language:{' '}
               <strong className="text-[#60A5FA]">{detectedLanguage}</strong>
             </span>
+          </div>
+
+          {/* Split into Episodes (Multi-Episode Series) */}
+          <div className="pt-3 border-t border-[#1E2430] space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold text-white font-myanmar">
+                <Layers className="w-4 h-4 text-[#60A5FA]" />
+                <span>Split into episodes · အပိုင်းခွဲ ဇာတ်လမ်းတွဲ ဖန်တီးရန်</span>
+              </div>
+              <span className="text-[11px] text-[#94A3B8]">
+                Sequential cliffhangers · Shared Story Bible
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="p-2.5 rounded-lg bg-[#0B0E14] border border-[#242B3A] space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-[#94A3B8]">Number of episodes (1–20)</span>
+                  <span className="font-mono-tabular text-white font-semibold">
+                    {episodeSplitCount} ep
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={1}
+                  max={20}
+                  step={1}
+                  value={episodeSplitCount}
+                  onChange={(e) => setEpisodeSplitCount(Number(e.target.value))}
+                  className="w-full accent-[#3B82F6]"
+                />
+              </div>
+
+              <div className="p-2.5 rounded-lg bg-[#0B0E14] border border-[#242B3A] space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-[#94A3B8]">Minutes per episode (1–15)</span>
+                  <span className="font-mono-tabular text-white font-semibold">
+                    {episodeMinutesPerEp} min
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={1}
+                  max={15}
+                  step={1}
+                  value={episodeMinutesPerEp}
+                  onChange={(e) => setEpisodeMinutesPerEp(Number(e.target.value))}
+                  className="w-full accent-[#3B82F6]"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleSplitIntoEpisodes}
+                disabled={isSplittingEpisodes || storyText.trim().length < 20}
+                className="px-4 py-2 bg-[#1D4ED8] hover:bg-[#2563EB] disabled:opacity-50 text-white text-xs font-semibold rounded-lg flex items-center gap-2 cursor-pointer font-myanmar"
+              >
+                {isSplittingEpisodes ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Layers className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {isSplittingEpisodes
+                    ? 'Splitting book into episodes...'
+                    : `Split into ${episodeSplitCount} Episodes (အပိုင်း ${mmNumber(episodeSplitCount)} ပိုင်း ခွဲမည်)`}
+                </span>
+              </button>
+
+              {seriesList.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setStoryTab('episodes')}
+                  className="px-3 py-2 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] text-xs text-[#93C5FD] rounded-lg cursor-pointer font-myanmar"
+                >
+                  Open Episodes Tab ({seriesList.length}) →
+                </button>
+              )}
+            </div>
+
+            {splitStatusText && (
+              <div className="text-xs text-[#93C5FD] bg-[#0B0E14] border border-[#1E2430] rounded-lg px-3 py-2">
+                {splitStatusText}
+              </div>
+            )}
           </div>
         </div>
 
@@ -2408,6 +2859,8 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
             })}
           </div>
         </section>
+      )}
+        </>
       )}
 
       {currentProject && (

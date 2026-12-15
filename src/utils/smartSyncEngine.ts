@@ -137,6 +137,26 @@ export function mmNumber(n: number | string): string {
   return String(n).replace(/[0-9]/g, (d) => MY_DIGITS_MAP[d] ?? d);
 }
 
+export function sanitizeFileSlug(raw: string, fallback = 'story'): string {
+  const cleaned = String(raw || '')
+    .trim()
+    .replace(/[<>:"/\\|?*\x00-\x1F]+/g, '')
+    .replace(/\s+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  return (cleaned || fallback).slice(0, 48);
+}
+
+export function buildEpisodeMp4FileName(params: {
+  seriesTitle?: string;
+  episodeNumber: number;
+  episodeTitle?: string;
+}): string {
+  const seriesSlug = sanitizeFileSlug(params.seriesTitle || 'Series', 'Series');
+  const epTag = `EP${String(Math.max(1, params.episodeNumber)).padStart(2, '0')}`;
+  const titleSlug = sanitizeFileSlug(params.episodeTitle || epTag, epTag);
+  return `${seriesSlug}_${epTag}_${titleSlug}.mp4`;
+}
+
 /**
  * Formats seconds into HH:MM:SS.mmm (ported from recap_planner.py _fmt_ts)
  */

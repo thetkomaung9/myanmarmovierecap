@@ -186,28 +186,70 @@ function resolveGlobalStyleLine(preset: string, customStyle: string): string {
   return custom ? `${base}, ${custom}` : base;
 }
 
+interface StoryOffsetChunk {
+  index: number;
+  startOffset: number;
+  endOffset: number;
+  text: string;
+}
+
+function splitTextIntoTrackedStoryChunks(
+  text: string,
+  baseChunkSize = 9500,
+  maxChunks = 16
+): StoryOffsetChunk[] {
+  const clean = text.trim();
+  if (!clean) return [];
+  const effectiveChunkSize =
+    clean.length > baseChunkSize * maxChunks
+      ? Math.ceil(clean.length / maxChunks)
+      : baseChunkSize;
+
+  if (clean.length <= effectiveChunkSize) {
+    return [{ index: 0, startOffset: 0, endOffset: clean.length, text: clean }];
+  }
+
+  const chunks: StoryOffsetChunk[] = [];
+  let cursor = 0;
+  while (cursor < clean.length) {
+    let end =
+      chunks.length >= maxChunks - 1
+        ? clean.length
+        : Math.min(clean.length, cursor + effectiveChunkSize);
+    if (end < clean.length) {
+      const nl = clean.lastIndexOf("\n", end);
+      const sp = clean.lastIndexOf(" ", end);
+      const breakAt =
+        nl > cursor + effectiveChunkSize * 0.6
+          ? nl
+          : sp > cursor + effectiveChunkSize * 0.6
+          ? sp
+          : end;
+      end = breakAt;
+    }
+    const slice = clean.slice(cursor, end).trim();
+    if (slice) {
+      chunks.push({
+        index: chunks.length,
+        startOffset: cursor,
+        endOffset: end,
+        text: slice,
+      });
+    }
+    if (end <= cursor) break;
+    cursor = end;
+  }
+  return chunks;
+}
+
 function splitTextIntoStoryChunks(
   text: string,
   chunkSize = 9500,
   maxChunks = 12
 ): string[] {
-  const clean = text.trim();
-  if (clean.length <= chunkSize) return [clean];
-  const chunks: string[] = [];
-  let cursor = 0;
-  while (cursor < clean.length && chunks.length < maxChunks) {
-    let end = Math.min(clean.length, cursor + chunkSize);
-    if (end < clean.length) {
-      const nl = clean.lastIndexOf("\n", end);
-      const sp = clean.lastIndexOf(" ", end);
-      const breakAt = nl > cursor + chunkSize * 0.6 ? nl : sp > cursor + chunkSize * 0.6 ? sp : end;
-      end = breakAt;
-    }
-    const slice = clean.slice(cursor, end).trim();
-    if (slice) chunks.push(slice);
-    cursor = end;
-  }
-  return chunks;
+  return splitTextIntoTrackedStoryChunks(text, chunkSize, maxChunks).map(
+    (c) => c.text
+  );
 }
 
 function formatImageApiError(
@@ -356,6 +398,7 @@ export function registerStoryStudioRoutes(app: Express) {
 
       const fileBuffer = Buffer.concat(chunks);
       let extracted = "";
+      let exactPageCount = 0;
 
       if (ext === ".txt") {
         extracted = fileBuffer.toString("utf8");
@@ -369,6 +412,9 @@ export function registerStoryStudioRoutes(app: Express) {
         extracted = Array.isArray(pdfRes.text)
           ? pdfRes.text.join("\n\n")
           : String(pdfRes.text || "");
+        exactPageCount = Number(
+          (pdfRes as { totalPages?: number }).totalPages || 0
+        );
       } else if (ext === ".epub") {
         extracted = await extractEpubText(fileBuffer);
       }
@@ -389,10 +435,16 @@ export function registerStoryStudioRoutes(app: Express) {
       }
 
       const detectedLanguage = detectStoryLanguage(cleanedText);
+      const pageCount =
+        exactPageCount > 0
+          ? exactPageCount
+          : Math.max(1, Math.ceil(cleanedText.length / 1800));
       return res.json({
         fileName: path.basename(fileName),
         text: cleanedText,
         charCount: cleanedText.length,
+        pageCount,
+        isEstimatedPageCount: exactPageCount <= 0,
         detectedLanguage,
       });
     } catch (error: unknown) {
@@ -425,6 +477,8 @@ export function registerStoryStudioRoutes(app: Express) {
         stylePreset = "realistic_cinematic",
         customStyleText = "",
         aspectRatio = "16:9",
+        sharedStoryBible,
+        episodeInfo,
       } = req.body || {};
 
       const cleanStory = String(storyText || "").trim();
@@ -439,10 +493,16 @@ export function registerStoryStudioRoutes(app: Express) {
       const detectedLanguage = detectStoryLanguage(cleanStory);
       const clampedTargetMin = Math.max(1, Math.min(20, Number(targetMinutes) || 5));
       const isExact = adaptMode === "exact";
-      const globalStyleLine = resolveGlobalStyleLine(
-        String(stylePreset),
-        String(customStyleText)
+      const hasSharedBible = Boolean(
+        sharedStoryBible &&
+          typeof sharedStoryBible === "object" &&
+          ((Array.isArray(sharedStoryBible.characters) &&
+            sharedStoryBible.characters.length > 0) ||
+            String(sharedStoryBible.globalStyleLine || "").trim().length > 0)
       );
+      const globalStyleLine =
+        (hasSharedBible && String(sharedStoryBible.globalStyleLine || "").trim()) ||
+        resolveGlobalStyleLine(String(stylePreset), String(customStyleText));
       const ratio = aspectRatio === "9:16" ? "9:16" : "16:9";
       const ai = getGenAIClient();
 
@@ -523,6 +583,23 @@ ${chunks[i]}`;
         ? `ADAPTATION MODE (Short Story): Adapt this short story into engaging, natural spoken Burmese storytelling narration (မြန်မာပုံပြင် နောက်ခံစကားပြော) across ${estimatedSceneCount} vivid scenes (~${charBudgetPerScene}–130 Myanmar chars per scene, keeping the whole plot from beginning through climax and moral ending with zero repetitive filler).`
         : `ADAPTATION MODE: Adapt the full plot in strict chronological order (beginning, middle, climax, ending) into ~${estimatedSceneCount} scenes targeting ~${clampedTargetMin} minutes total (~9 Myanmar chars/sec, ~${charBudgetPerScene} Myanmar chars per scene) using natural, emotional spoken Burmese storytelling narration (မြန်မာပုံပြင်/ဝတ္ထု နောက်ခံစကားပြော).`;
 
+      const sharedBibleDirective = hasSharedBible
+        ? `\nSHARED SERIES STORY BIBLE (MUST BE KEPT IDENTICAL FOR VISUAL CONSISTENCY ACROSS EPISODES):
+- Keep existing globalStyleLine: "${globalStyleLine}"
+- Keep existing characters verbatim (same id, name, age, visualDescription):
+${(sharedStoryBible.characters || [])
+  .map(
+    (c: { id?: string; name?: string; age?: string; visualDescription?: string }) =>
+      `  * ${c.name} (${c.age}): ${c.visualDescription}`
+  )
+  .join("\n")}
+- Only add NEW characters if they appear for the first time in this episode.`
+        : "";
+
+      const episodeDirective = episodeInfo
+        ? `\nEPISODE CONTEXT: Series "${episodeInfo.seriesTitleEn || episodeInfo.seriesTitleMm || "Story Series"}", Episode ${episodeInfo.episodeNumber || 1} of ${episodeInfo.totalEpisodes || 1}. Summary: ${episodeInfo.summary || ""}`
+        : "";
+
       const storyboardPrompt = `You are a master Storyboard Director & Burmese Storyteller (Google Flow / Story Studio).
 Build a complete **Story Bible** and a chronological **Visual Storyboard** from the text below.
 
@@ -532,7 +609,7 @@ INPUT METADATA:
 - Aspect Ratio: ${ratio}
 - Requested Global Art Style: ${globalStyleLine}
 - Target Duration: ${clampedTargetMin} minutes (${wasChapterSummarized ? "Long novel digested across chapters — preserve the ENTIRE arc including the ending" : isVeryShortInput ? "Short story" : "Full story"})
-- Narration Directive: ${narrationDirective}
+- Narration Directive: ${narrationDirective}${episodeDirective}${sharedBibleDirective}
 
 REQUIREMENTS:
 1. **Story Bible**:
@@ -698,20 +775,57 @@ ${storyInputForPlanner}`;
         "pan-right",
       ]);
 
+      const rawChars = Array.isArray(parsed.storyBible?.characters)
+        ? parsed.storyBible!.characters.map((c, idx) => ({
+            id: c.id || `char_${idx + 1}`,
+            name: String(c.name || `Character ${idx + 1}`).trim(),
+            age: String(c.age || "Unknown").trim(),
+            visualDescription: String(c.visualDescription || "").trim(),
+          }))
+        : [];
+
+      const mergedChars = hasSharedBible
+        ? [
+            ...(sharedStoryBible.characters || []).map(
+              (
+                sc: { id?: string; name?: string; age?: string; visualDescription?: string },
+                idx: number
+              ) => ({
+                id: sc.id || `char_${idx + 1}`,
+                name: String(sc.name || `Character ${idx + 1}`).trim(),
+                age: String(sc.age || "Unknown").trim(),
+                visualDescription: String(sc.visualDescription || "").trim(),
+              })
+            ),
+            ...rawChars.filter(
+              (rc) =>
+                !(sharedStoryBible.characters || []).some(
+                  (sc: { name?: string }) =>
+                    String(sc.name || "").trim().toLowerCase() ===
+                    rc.name.toLowerCase()
+                )
+            ),
+          ]
+        : rawChars;
+
       const normalizedBible = {
-        characters: Array.isArray(parsed.storyBible?.characters)
-          ? parsed.storyBible!.characters.map((c, idx) => ({
-              id: c.id || `char_${idx + 1}`,
-              name: String(c.name || `Character ${idx + 1}`).trim(),
-              age: String(c.age || "Unknown").trim(),
-              visualDescription: String(c.visualDescription || "").trim(),
-            }))
-          : [],
+        characters: mergedChars,
         locations: Array.isArray(parsed.storyBible?.locations)
-          ? parsed.storyBible!.locations.map((l) => String(l).trim()).filter(Boolean)
+          ? Array.from(
+              new Set([
+                ...(hasSharedBible && Array.isArray(sharedStoryBible.locations)
+                  ? sharedStoryBible.locations.map((l: string) => String(l).trim())
+                  : []),
+                ...parsed.storyBible!.locations.map((l) => String(l).trim()),
+              ])
+            ).filter(Boolean)
           : [],
-        era: String(parsed.storyBible?.era || "Timeless").trim(),
+        era:
+          (hasSharedBible && String(sharedStoryBible.era || "").trim()) ||
+          String(parsed.storyBible?.era || "Timeless").trim(),
         globalStyleLine:
+          (hasSharedBible &&
+            String(sharedStoryBible.globalStyleLine || "").trim()) ||
           String(parsed.storyBible?.globalStyleLine || "").trim() ||
           globalStyleLine,
         summary: String(parsed.storyBible?.summary || "").trim(),
@@ -770,6 +884,374 @@ ${storyInputForPlanner}`;
       });
     } catch (error: unknown) {
       const friendly = formatFriendlyGeminiError(error, "story-storyboard");
+      return responder.sendError(friendly.status, friendly);
+    }
+  });
+
+  // 2b. Split a story/book into N consecutive episodes at natural cliffhangers (quota-safe Flash-Lite)
+  app.post("/api/story/episodes", async (req: Request, res: Response) => {
+    const responder = createProgressResponder(req, res);
+    try {
+      const {
+        text,
+        episodeCount = 5,
+        minutesPerEpisode = 3,
+        language,
+      } = req.body || {};
+
+      const cleanText = String(text || "")
+        .replace(/\r\n/g, "\n")
+        .trim();
+      if (!cleanText || cleanText.length < 10) {
+        return responder.sendError(400, {
+          code: "STORY_TEXT_REQUIRED",
+          error: "Story text must be at least 10 characters to split into episodes.",
+          errorMm: "အပိုင်းခွဲရန် ပုံပြင်/ဝတ္ထုစာသား အနည်းဆုံး စာလုံး ၁၀ လုံး ထည့်သွင်းပေးပါ။",
+        });
+      }
+
+      const targetEpisodes = Math.max(
+        1,
+        Math.min(20, Math.round(Number(episodeCount) || 5))
+      );
+      const minsPerEp = Math.max(
+        1,
+        Math.min(15, Math.round(Number(minutesPerEpisode) || 3))
+      );
+      const detectedLanguage =
+        String(language || "").trim() || detectStoryLanguage(cleanText);
+      const ai = getGenAIClient();
+
+      interface PlannedEpisodeItem {
+        number: number;
+        titleMm: string;
+        titleEn: string;
+        summary: string;
+        text?: string;
+        chunkStart?: number;
+        chunkEnd?: number;
+        startAnchor?: string;
+        endAnchor?: string;
+      }
+
+      let rawEpisodes: PlannedEpisodeItem[] = [];
+
+      if (cleanText.length > 14000) {
+        const chunks = splitTextIntoTrackedStoryChunks(cleanText, 9500, 16);
+        const chunkSummaries: string[] = [];
+
+        for (let i = 0; i < chunks.length; i++) {
+          responder.onProgress({
+            stage: "episodes_summarize",
+            model: GEMINI_MODELS.BULK_FLASH_LITE,
+            message: `Summarizing section ${i + 1}/${chunks.length} with ${GEMINI_MODELS.BULK_FLASH_LITE} to find episode cliffhangers...`,
+          });
+
+          const sumPrompt = `Summarize Section ${i} of ${chunks.length - 1} (zero-indexed) of a story/book in strict chronological order.
+Include:
+1. Every plot development, turning point, and character encounter in order (never omit the ending if this is the final section).
+2. Good dramatic cliffhanger/chapter pause moments inside this section.
+3. Exact 4-6 word opening phrase and closing phrase from the text for boundary alignment.
+
+SECTION ${i} (chars ${chunks[i].startOffset}..${chunks[i].endOffset}):
+${chunks[i].text}`;
+
+          const sumRes = await callGeminiJsonWithRetry<{
+            summary?: string;
+            cliffhangers?: string[];
+          }>({
+            model: GEMINI_MODELS.BULK_FLASH_LITE,
+            contextLabel: `story-episodes-chunk-${i}`,
+            estimatedInputTokens: estimateInputTokens({ text: sumPrompt }),
+            onProgress: responder.onProgress,
+            invokeGemini: async () => {
+              const interaction = await ai.interactions.create({
+                model: GEMINI_MODELS.BULK_FLASH_LITE,
+                input: sumPrompt,
+                store: false,
+                response_format: {
+                  type: "text",
+                  mime_type: "application/json",
+                  schema: {
+                    type: "object",
+                    properties: {
+                      summary: { type: "string" },
+                      cliffhangers: {
+                        type: "array",
+                        items: { type: "string" },
+                      },
+                    },
+                    required: ["summary", "cliffhangers"],
+                  },
+                },
+              });
+              return { text: interaction.output_text };
+            },
+            validateParsed: (obj) =>
+              Boolean(obj && typeof obj.summary === "string" && obj.summary.trim()),
+          });
+
+          const cliffNote = Array.isArray(sumRes.cliffhangers) && sumRes.cliffhangers.length > 0
+            ? ` | Cliffhangers: ${sumRes.cliffhangers.join("; ")}`
+            : "";
+          chunkSummaries.push(`[CHUNK ${i}] ${sumRes.summary}${cliffNote}`);
+        }
+
+        responder.onProgress({
+          stage: "episodes_plan",
+          model: GEMINI_MODELS.BULK_FLASH_LITE,
+          message: `Planning ${targetEpisodes} consecutive episodes at natural cliffhangers...`,
+        });
+
+        const planPrompt = `You are a Serialized Story Editor planning a ${targetEpisodes}-episode Burmese narrated video series (~${minsPerEp} minutes per episode).
+Source language: ${detectedLanguage}.
+Split the ENTIRE story chronologically into EXACTLY ${targetEpisodes} consecutive episodes (1 to ${targetEpisodes}) covering 100% of the story from CHUNK 0 all the way to the ending in CHUNK ${chunks.length - 1} (NEVER skip or cut off the ending).
+Choose episode boundaries at natural cliffhangers, chapter breaks, or dramatic reveals.
+For EACH episode return:
+- number: 1..${targetEpisodes}
+- titleMm: Catchy Burmese episode title (မြန်မာလို)
+- titleEn: Concise English episode title (2-6 words, good for filenames)
+- summary: 1-sentence Burmese/English summary of this episode's arc
+- chunkStart: integer 0..${chunks.length - 1}
+- chunkEnd: integer 0..${chunks.length - 1} (>= chunkStart, consecutive without skipping chunks)
+- startAnchor: short verbatim 3-6 word phrase near the start of this episode
+- endAnchor: short verbatim 3-6 word phrase near the end/cliffhanger of this episode
+- text: Self-contained chronological story text/synopsis for this episode (rich enough to storyboard a ${minsPerEp}-minute episode if source slicing is broad).
+
+CHRONOLOGICAL CHUNK SUMMARIES:
+${chunkSummaries.join("\n\n")}`;
+
+        const planned = await callGeminiJsonWithRetry<{
+          episodes?: PlannedEpisodeItem[];
+        }>({
+          model: GEMINI_MODELS.BULK_FLASH_LITE,
+          contextLabel: "story-episodes-plan-long",
+          estimatedInputTokens: estimateInputTokens({ text: planPrompt }),
+          onProgress: responder.onProgress,
+          invokeGemini: async () => {
+            const interaction = await ai.interactions.create({
+              model: GEMINI_MODELS.BULK_FLASH_LITE,
+              input: planPrompt,
+              store: false,
+              response_format: {
+                type: "text",
+                mime_type: "application/json",
+                schema: {
+                  type: "object",
+                  properties: {
+                    episodes: {
+                      type: "array",
+                      items: {
+                        type: "object",
+                        properties: {
+                          number: { type: "integer" },
+                          titleMm: { type: "string" },
+                          titleEn: { type: "string" },
+                          summary: { type: "string" },
+                          chunkStart: { type: "integer" },
+                          chunkEnd: { type: "integer" },
+                          startAnchor: { type: "string" },
+                          endAnchor: { type: "string" },
+                          text: { type: "string" },
+                        },
+                        required: [
+                          "number",
+                          "titleMm",
+                          "titleEn",
+                          "summary",
+                          "chunkStart",
+                          "chunkEnd",
+                          "text",
+                        ],
+                      },
+                    },
+                  },
+                  required: ["episodes"],
+                },
+              },
+            });
+            return { text: interaction.output_text };
+          },
+          validateParsed: (obj) =>
+            Boolean(obj && Array.isArray(obj.episodes) && obj.episodes.length > 0),
+        });
+
+        const plannedList = planned.episodes || [];
+        let cursorOffset = 0;
+
+        rawEpisodes = Array.from({ length: targetEpisodes }, (_, idx) => {
+          const epNum = idx + 1;
+          const item =
+            plannedList[idx] ||
+            plannedList[plannedList.length - 1] || {
+              number: epNum,
+              titleMm: `အပိုင်း (${epNum})`,
+              titleEn: `Episode ${epNum}`,
+              summary: "",
+              text: "",
+            };
+
+          const isLast = idx === targetEpisodes - 1;
+          const expectedEnd = Math.round(
+            ((idx + 1) / targetEpisodes) * cleanText.length
+          );
+          let endOffset = isLast ? cleanText.length : expectedEnd;
+
+          const cEndIdx = Math.max(
+            0,
+            Math.min(chunks.length - 1, Number(item.chunkEnd ?? idx))
+          );
+          if (!isLast && chunks[cEndIdx]) {
+            const candidateChunkEnd = chunks[cEndIdx].endOffset;
+            if (candidateChunkEnd > cursorOffset + 200) {
+              endOffset = candidateChunkEnd;
+            }
+          }
+
+          if (!isLast && item.endAnchor && item.endAnchor.trim().length >= 5) {
+            const needle = item.endAnchor.trim().toLowerCase();
+            const searchFrom = Math.min(cleanText.length, cursorOffset + 200);
+            const foundIdx = cleanText.toLowerCase().indexOf(needle, searchFrom);
+            if (foundIdx !== -1 && foundIdx < cleanText.length - 120) {
+              endOffset = Math.min(
+                cleanText.length,
+                foundIdx + item.endAnchor.trim().length
+              );
+            }
+          }
+
+          if (!isLast && endOffset <= cursorOffset + 80) {
+            endOffset = Math.min(cleanText.length, Math.max(cursorOffset + 200, expectedEnd));
+          }
+          if (!isLast && endOffset < cleanText.length) {
+            const nextBreak = cleanText.indexOf("\n", endOffset);
+            if (nextBreak !== -1 && nextBreak - endOffset < 400) {
+              endOffset = nextBreak;
+            }
+          }
+
+          const slicedSource = cleanText.slice(cursorOffset, endOffset).trim();
+          cursorOffset = endOffset;
+
+          const epText =
+            slicedSource.length >= 60
+              ? slicedSource.length > 18000 && item.text && item.text.length >= 120
+                ? `${item.text.trim()}\n\n[Source Excerpt Start]\n${slicedSource.slice(0, 6000)}\n...\n${slicedSource.slice(-4000)}`
+                : slicedSource
+              : String(item.text || item.summary || cleanText.slice(0, 1200)).trim();
+
+          return {
+            number: epNum,
+            titleMm: String(item.titleMm || `အပိုင်း (${epNum})`).trim(),
+            titleEn: String(item.titleEn || `Episode ${epNum}`).trim(),
+            summary: String(item.summary || `Episode ${epNum} of ${targetEpisodes}`).trim(),
+            text: epText,
+          };
+        });
+      } else {
+        responder.onProgress({
+          stage: "episodes_plan",
+          model: GEMINI_MODELS.BULK_FLASH_LITE,
+          message: `Splitting story into ${targetEpisodes} consecutive cliffhanger episodes (${GEMINI_MODELS.BULK_FLASH_LITE})...`,
+        });
+
+        const splitPrompt = `You are a Serialized Story Editor. Split the COMPLETE story below into EXACTLY ${targetEpisodes} consecutive episodes (1 to ${targetEpisodes}), targeting ~${minsPerEp} minutes per episode when narrated.
+Source language: ${detectedLanguage}.
+
+STRICT RULES:
+1. Cover 100% of the story in exact chronological order from beginning to the very ending (Episode ${targetEpisodes} MUST contain the ending/moral/resolution — never skip the ending!).
+2. Pick episode break points at natural dramatic cliffhangers, turning points, or scene transitions.
+3. Even if the story is short, thoughtfully divide the beats across all ${targetEpisodes} consecutive episodes without repeating prior episodes' content.
+4. For each episode return:
+   - number: 1..${targetEpisodes}
+   - titleMm: Engaging Burmese episode title (မြန်မာလို)
+   - titleEn: Short, vivid English episode title (2-6 words)
+   - summary: 1-line summary of what happens in this episode
+   - text: The consecutive portion of story text/beats belonging to this episode so it can be directly storyboarded into scenes.
+
+STORY TEXT:
+${cleanText}`;
+
+        const splitRes = await callGeminiJsonWithRetry<{
+          episodes?: PlannedEpisodeItem[];
+        }>({
+          model: GEMINI_MODELS.BULK_FLASH_LITE,
+          contextLabel: "story-episodes-split",
+          estimatedInputTokens: estimateInputTokens({ text: splitPrompt }),
+          onProgress: responder.onProgress,
+          invokeGemini: async () => {
+            const interaction = await ai.interactions.create({
+              model: GEMINI_MODELS.BULK_FLASH_LITE,
+              input: splitPrompt,
+              store: false,
+              response_format: {
+                type: "text",
+                mime_type: "application/json",
+                schema: {
+                  type: "object",
+                  properties: {
+                    episodes: {
+                      type: "array",
+                      items: {
+                        type: "object",
+                        properties: {
+                          number: { type: "integer" },
+                          titleMm: { type: "string" },
+                          titleEn: { type: "string" },
+                          summary: { type: "string" },
+                          text: { type: "string" },
+                        },
+                        required: [
+                          "number",
+                          "titleMm",
+                          "titleEn",
+                          "summary",
+                          "text",
+                        ],
+                      },
+                    },
+                  },
+                  required: ["episodes"],
+                },
+              },
+            });
+            return { text: interaction.output_text };
+          },
+          validateParsed: (obj) =>
+            Boolean(obj && Array.isArray(obj.episodes) && obj.episodes.length > 0),
+        });
+
+        const list = splitRes.episodes || [];
+        rawEpisodes = Array.from({ length: targetEpisodes }, (_, idx) => {
+          const epNum = idx + 1;
+          const found =
+            list.find((e) => Number(e.number) === epNum) || list[idx];
+          const fallbackStart = Math.floor((idx / targetEpisodes) * cleanText.length);
+          const fallbackEnd = Math.floor(((idx + 1) / targetEpisodes) * cleanText.length);
+          const fallbackSlice = cleanText.slice(fallbackStart, fallbackEnd).trim();
+          return {
+            number: epNum,
+            titleMm: String(found?.titleMm || `အပိုင်း (${epNum})`).trim(),
+            titleEn: String(found?.titleEn || `Episode ${epNum}`).trim(),
+            summary: String(
+              found?.summary || `Part ${epNum} of ${targetEpisodes}`
+            ).trim(),
+            text: String(found?.text || fallbackSlice || cleanText).trim(),
+          };
+        });
+      }
+
+      const normalizedEpisodes = rawEpisodes.map((ep, idx) => ({
+        number: idx + 1,
+        titleMm: ep.titleMm || `အပိုင်း (${idx + 1})`,
+        titleEn: ep.titleEn || `Episode ${idx + 1}`,
+        summary: ep.summary || `Episode ${idx + 1}`,
+        text: ep.text || ep.summary,
+      }));
+
+      return responder.sendResult(normalizedEpisodes);
+    } catch (error: unknown) {
+      const friendly = formatFriendlyGeminiError(error, "story-episodes");
       return responder.sendError(friendly.status, friendly);
     }
   });

@@ -67,6 +67,32 @@ export interface MovieRecapProject {
   storyAdaptMode?: 'adapt' | 'exact';
   storyDetectedLanguage?: string;
   storyRawText?: string;
+  seriesId?: string;
+  seriesTitleEn?: string;
+  seriesTitleMm?: string;
+  episodeNumber?: number;
+  totalEpisodes?: number;
+  episodeSummary?: string;
+}
+
+export interface StorySeriesMeta {
+  id: string;
+  titleEn: string;
+  titleMm: string;
+  sourceFileName?: string;
+  sourceCharCount?: number;
+  sourcePageCount?: number;
+  episodeCount: number;
+  minutesPerEpisode: number;
+  detectedLanguage?: string;
+  adaptMode?: 'adapt' | 'exact';
+  voicePersona: EdgeVoiceId;
+  ttsEngine?: 'edge' | 'gemini';
+  outputRatio: OutputRatio;
+  stylePreset: string;
+  customStyleText?: string;
+  storyBible: StoryBible;
+  createdAt: string;
 }
 
 function createUnits(
