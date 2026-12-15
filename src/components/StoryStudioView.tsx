@@ -654,6 +654,13 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
       `Splitting full story into ${safeCount} consecutive episodes (${safeMinutes} min/ep)...`
     );
 
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => {
+      controller.abort(
+        new Error('Episode splitting timed out after 120 seconds.')
+      );
+    }, 120_000);
+
     try {
       const episodes = await fetchWithProgress<
         Array<{
@@ -668,6 +675,7 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
           body: JSON.stringify({
             text: cleanText,
             episodeCount: safeCount,
@@ -828,19 +836,34 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
       );
       setStoryTab('episodes');
     } catch (err: unknown) {
+      const timedOut =
+        controller.signal.aborted ||
+        (err instanceof DOMException && err.name === 'AbortError') ||
+        (err instanceof Error && err.name === 'AbortError');
       const payload = extractApiErrorPayload(err);
-      const msg = err instanceof Error ? err.message : 'Episode splitting failed';
+      const rawMsg =
+        err instanceof Error ? err.message : 'Episode splitting failed';
+      const msg = timedOut
+        ? 'Splitting into episodes timed out after 120 seconds. Please retry or use fewer episodes.'
+        : rawMsg;
+      setSplitStatusText(msg);
       setErrorBox({
-        code: typeof payload?.code === 'string' ? payload.code : 'EPISODES_ERROR',
-        en: typeof payload?.error === 'string' ? payload.error : msg,
-        mm:
-          typeof payload?.errorMm === 'string'
-            ? payload.errorMm
-            : 'ဇာတ်လမ်းအပိုင်းခွဲခြင်း မအောင်မြင်ပါ။',
-        detail: typeof payload?.detail === 'string' ? payload.detail : msg,
-        rateLimitUrl: extractRateLimitUrl(payload, msg),
+        code: timedOut
+          ? 'TIMEOUT'
+          : typeof payload?.code === 'string'
+          ? payload.code
+          : 'EPISODES_ERROR',
+        en: !timedOut && typeof payload?.error === 'string' ? payload.error : msg,
+        mm: timedOut
+          ? 'အပိုင်းခွဲခြင်း ၁၂၀ စက္ကန့်ကျော်လွန်၍ အချိန်ကုန်သွားပါသည်။ ထပ်မံကြိုးစားကြည့်ပါ။'
+          : typeof payload?.errorMm === 'string'
+          ? payload.errorMm
+          : 'ဇာတ်လမ်းအပိုင်းခွဲခြင်း မအောင်မြင်ပါ။',
+        detail: typeof payload?.detail === 'string' ? payload.detail : rawMsg,
+        rateLimitUrl: extractRateLimitUrl(payload, rawMsg),
       });
     } finally {
+      window.clearTimeout(timeoutId);
       setIsSplittingEpisodes(false);
     }
   };

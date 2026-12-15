@@ -885,6 +885,14 @@ ${storyInputForPlanner}`;
     } catch (error: unknown) {
       const friendly = formatFriendlyGeminiError(error, "story-storyboard");
       return responder.sendError(friendly.status, friendly);
+    } finally {
+      if (!responder.isFinished()) {
+        responder.sendError(500, {
+          code: "STREAM_TERMINATED",
+          error: "Storyboard stream ended unexpectedly before sending a result.",
+          errorMm: "Storyboard တုံ့ပြန်မှု မပြည့်စုံဘဲ ရပ်တန့်သွားပါသည်။",
+        });
+      }
     }
   });
 
@@ -1253,6 +1261,14 @@ ${cleanText}`;
     } catch (error: unknown) {
       const friendly = formatFriendlyGeminiError(error, "story-episodes");
       return responder.sendError(friendly.status, friendly);
+    } finally {
+      if (!responder.isFinished()) {
+        responder.sendError(500, {
+          code: "STREAM_TERMINATED",
+          error: "Episode split stream ended unexpectedly before sending a result.",
+          errorMm: "အပိုင်းခွဲခြင်း တုံ့ပြန်မှု မပြည့်စုံဘဲ ရပ်တန့်သွားပါသည်။",
+        });
+      }
     }
   });
 
@@ -1398,6 +1414,14 @@ ${cleanText}`;
     } catch (error: unknown) {
       const friendly = formatImageApiError(error, "story-generate-image");
       return responder.sendError(friendly.status, friendly);
+    } finally {
+      if (!responder.isFinished()) {
+        responder.sendError(500, {
+          code: "STREAM_TERMINATED",
+          error: "Image generation stream ended unexpectedly before sending a result.",
+          errorMm: "ပုံဖန်တီးမှု တုံ့ပြန်မှု မပြည့်စုံဘဲ ရပ်တန့်သွားပါသည်။",
+        });
+      }
     }
   });
 }

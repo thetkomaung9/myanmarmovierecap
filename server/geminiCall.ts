@@ -783,6 +783,7 @@ export function formatFriendlyGeminiError(
 // ============================================================================
 export interface ProgressResponder {
   isStreaming: boolean;
+  isFinished: () => boolean;
   onProgress: ProgressCallback;
   sendResult: (data: unknown, statusCode?: number) => void;
   sendError: (statusCode: number, errorBody: unknown) => void;
@@ -796,10 +797,15 @@ export function createProgressResponder(
     req.headers["x-progress-stream"] === "1" || req.query.stream === "1";
 
   let headersStarted = false;
-  let closed = false;
+  let clientAborted = false;
+  let finished = false;
 
-  req.on("close", () => {
-    closed = true;
+  // Listen on `res` (ServerResponse), NOT `req`: Node emits `req` 'close'
+  // immediately after Express finishes reading the POST JSON body.
+  res.on("close", () => {
+    if (!res.writableEnded) {
+      clientAborted = true;
+    }
   });
 
   const ensureStreamStarted = () => {
@@ -814,34 +820,59 @@ export function createProgressResponder(
   };
 
   const writeNdjsonLine = (obj: unknown) => {
-    if (closed) return;
+    if (clientAborted || res.writableEnded || res.destroyed) return;
     ensureStreamStarted();
     try {
       res.write(`${JSON.stringify(obj)}\n`);
     } catch {
-      // Ignore write after client disconnect
+      // Ignore write error after client disconnect
+    }
+  };
+
+  const endStreamSafely = () => {
+    try {
+      if (!res.writableEnded && !res.destroyed) {
+        res.end();
+      }
+    } catch {
+      // Ignore end error on closed socket
     }
   };
 
   return {
     isStreaming: wantsStream,
+    isFinished: () => finished || res.writableEnded,
     onProgress: (info) => {
-      if (wantsStream) {
+      if (wantsStream && !finished) {
         writeNdjsonLine({ type: "progress", ...info });
       }
     },
     sendResult: (data, statusCode = 200) => {
+      if (finished || res.writableEnded) return;
+      finished = true;
       if (wantsStream) {
-        writeNdjsonLine({ type: "result", status: statusCode, data });
-        if (!closed) res.end();
+        try {
+          writeNdjsonLine({ type: "result", status: statusCode, data });
+        } catch (serErr) {
+          const msg =
+            serErr instanceof Error ? serErr.message : "Response serialization error";
+          writeNdjsonLine({
+            type: "error",
+            status: 500,
+            error: { code: "SERIALIZE_ERROR", error: msg },
+          });
+        }
+        endStreamSafely();
       } else {
         res.status(statusCode).json(data);
       }
     },
     sendError: (statusCode, errorBody) => {
+      if (finished || res.writableEnded) return;
+      finished = true;
       if (wantsStream) {
         writeNdjsonLine({ type: "error", status: statusCode, error: errorBody });
-        if (!closed) res.end();
+        endStreamSafely();
       } else {
         res.status(statusCode).json(errorBody);
       }
