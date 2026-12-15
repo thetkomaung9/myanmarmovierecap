@@ -304,9 +304,9 @@ export async function analyzeVideoWithLowResAndChunking(params: {
       contextLabel,
       estimatedInputTokens,
       onProgress,
-      invokeGemini: async () =>
+      invokeGemini: async (activeModel) =>
         ai.models.generateContent({
-          model: GEMINI_MODELS.RECAP_WRITER,
+          model: activeModel,
           contents: [fileDataPart, { text: promptText }],
           config: {
             mediaResolution: MediaResolution.MEDIA_RESOLUTION_LOW,
@@ -380,9 +380,9 @@ export async function analyzeVideoWithLowResAndChunking(params: {
       contextLabel: `${contextLabel}-chunk-${idx + 1}`,
       estimatedInputTokens,
       onProgress,
-      invokeGemini: async () =>
+      invokeGemini: async (activeModel) =>
         ai.models.generateContent({
-          model: GEMINI_MODELS.RECAP_WRITER,
+          model: activeModel,
           contents: [chunkPart, { text: chunkPrompt }],
           config: {
             mediaResolution: MediaResolution.MEDIA_RESOLUTION_LOW,

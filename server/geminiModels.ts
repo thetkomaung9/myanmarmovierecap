@@ -12,8 +12,9 @@ export const GEMINI_MODELS = {
   STORYBOARD_WRITER:
     process.env.GEMINI_STORYBOARD_MODEL || "gemini-4-hydrogen",
 
-  // Bulk high-volume text tasks (higher free-tier quota)
+  // Bulk high-volume text tasks & automatic 503 high-demand Flash fallback
   BULK_FLASH_LITE: process.env.GEMINI_BULK_MODEL || "gemini-3.5-flash-lite",
+  FLASH_FALLBACK: process.env.GEMINI_FLASH_FALLBACK_MODEL || "gemini-3.5-flash-lite",
 
   // Audio transcription, TTS, image, Veo & Live
   TRANSCRIBE: process.env.GEMINI_TRANSCRIBE_MODEL || "gemini-3.5-transcribe",

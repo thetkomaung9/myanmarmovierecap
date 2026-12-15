@@ -509,9 +509,9 @@ ${sourceLines}`;
         contextLabel: "story-context",
         estimatedInputTokens: estimateInputTokens({ text: prompt }),
         onProgress: responder.onProgress,
-        invokeGemini: async () =>
+        invokeGemini: async (activeModel) =>
           ai.models.generateContent({
-            model: GEMINI_MODELS.BULK_FLASH_LITE,
+            model: activeModel,
             contents: prompt,
             config: {
               responseMimeType: "application/json",
@@ -645,9 +645,9 @@ ${JSON.stringify(nextContext || [])}`;
           text: `${systemInstruction}\n${prompt}`,
         }),
         onProgress: responder.onProgress,
-        invokeGemini: async () =>
+        invokeGemini: async (activeModel) =>
           ai.models.generateContent({
-            model: GEMINI_MODELS.BULK_FLASH_LITE,
+            model: activeModel,
             contents: prompt,
             config: {
               systemInstruction,
@@ -752,9 +752,9 @@ ${cleanCurrent}`;
         contextLabel: "shorten-line",
         estimatedInputTokens: estimateInputTokens({ text: prompt }),
         onProgress: responder.onProgress,
-        invokeGemini: async () =>
+        invokeGemini: async (activeModel) =>
           ai.models.generateContent({
-            model: GEMINI_MODELS.BULK_FLASH_LITE,
+            model: activeModel,
             contents: prompt,
             config: {
               responseMimeType: "application/json",
@@ -825,9 +825,9 @@ ${JSON.stringify(cleanScenes, null, 2)}`;
         contextLabel: "polish-script",
         estimatedInputTokens: estimateInputTokens({ text: prompt }),
         onProgress: responder.onProgress,
-        invokeGemini: async () =>
+        invokeGemini: async (activeModel) =>
           ai.models.generateContent({
-            model: GEMINI_MODELS.BULK_FLASH_LITE,
+            model: activeModel,
             contents: prompt,
             config: {
               responseMimeType: "application/json",
@@ -923,9 +923,9 @@ ${JSON.stringify(cleanedScript, null, 2)}`;
         contextLabel: "match-script-video",
         estimatedInputTokens: estimateInputTokens({ text: prompt }),
         onProgress: responder.onProgress,
-        invokeGemini: async () =>
+        invokeGemini: async (activeModel) =>
           ai.models.generateContent({
-            model: GEMINI_MODELS.BULK_FLASH_LITE,
+            model: activeModel,
             contents: prompt,
             config: {
               responseMimeType: "application/json",
@@ -1007,9 +1007,9 @@ ${JSON.stringify(
         contextLabel: "audit-batch",
         estimatedInputTokens: estimateInputTokens({ text: prompt }),
         onProgress: responder.onProgress,
-        invokeGemini: async () =>
+        invokeGemini: async (activeModel) =>
           ai.models.generateContent({
-            model: GEMINI_MODELS.BULK_FLASH_LITE,
+            model: activeModel,
             contents: prompt,
             config: {
               responseMimeType: "application/json",
@@ -1066,9 +1066,9 @@ ${JSON.stringify(
         contextLabel: "transcribe",
         estimatedInputTokens: estAudioTokens,
         onProgress: responder.onProgress,
-        invoke: async () =>
+        invoke: async (activeModel) =>
           ai.models.generateContent({
-            model: GEMINI_MODELS.TRANSCRIBE,
+            model: activeModel,
             contents: {
               parts: [
                 {
@@ -1253,9 +1253,9 @@ For each shot, provide:
         contextLabel: "free-scene-script",
         estimatedInputTokens: estimateInputTokens({ text: fullPrompt }),
         onProgress: responder.onProgress,
-        invokeGemini: async () =>
+        invokeGemini: async (activeModel) =>
           ai.models.generateContent({
-            model: GEMINI_MODELS.BULK_FLASH_LITE,
+            model: activeModel,
             contents: fullPrompt,
             config: {
               responseMimeType: "application/json",

@@ -536,9 +536,9 @@ ${chunks[i]}`;
             contextLabel: `story-chapter-digest-${i + 1}`,
             estimatedInputTokens: estimateInputTokens({ text: digestPrompt }),
             onProgress: responder.onProgress,
-            invokeGemini: () =>
+            invokeGemini: (activeModel) =>
               ai.models.generateContent({
-                model: GEMINI_MODELS.BULK_FLASH_LITE,
+                model: activeModel,
                 contents: digestPrompt,
                 config: {
                   responseMimeType: "application/json",
@@ -672,9 +672,9 @@ ${storyInputForPlanner}`;
         contextLabel: "story-storyboard",
         estimatedInputTokens: estimateInputTokens({ text: storyboardPrompt }),
         onProgress: responder.onProgress,
-        invokeGemini: () =>
+        invokeGemini: (activeModel) =>
           ai.models.generateContent({
-            model: GEMINI_MODELS.STORYBOARD_WRITER,
+            model: activeModel,
             contents: storyboardPrompt,
             config: {
               responseMimeType: "application/json",

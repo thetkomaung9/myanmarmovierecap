@@ -99,6 +99,9 @@ export async function fetchWithProgress<T = Record<string, unknown>>(
 
       const evtType = parsed.type;
       if (evtType === 'progress') {
+        if (parsed.stage === 'heartbeat') {
+          return;
+        }
         const msg = typeof parsed.message === 'string' ? parsed.message : '';
         if (msg) {
           onProgress?.(msg, parsed as StreamProgressEvent);

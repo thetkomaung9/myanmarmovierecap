@@ -1,11 +1,12 @@
 import type { Request, Response } from "express";
 import { GoogleGenAI, MediaResolution } from "@google/genai";
-import { FREE_TIER_LIMITS } from "./geminiModels.ts";
+import { FREE_TIER_LIMITS, GEMINI_MODELS } from "./geminiModels.ts";
 
-export function getGenAIClient(): GoogleGenAI {
+export function getGenAIClient(timeoutMs = 60_000): GoogleGenAI {
   return new GoogleGenAI({
     apiKey: process.env.GEMINI_API_KEY,
     httpOptions: {
+      timeout: timeoutMs,
       headers: {
         "User-Agent": "aistudio-build",
       },
@@ -14,11 +15,12 @@ export function getGenAIClient(): GoogleGenAI {
 }
 
 // speechMetadata, speechConfig, and Live API require v1beta in @google/genai >= 3.0.0
-export function getTtsGenAIClient(): GoogleGenAI {
+export function getTtsGenAIClient(timeoutMs = 45_000): GoogleGenAI {
   return new GoogleGenAI({
     apiKey: process.env.GEMINI_API_KEY,
     apiVersion: "v1beta",
     httpOptions: {
+      timeout: timeoutMs,
       headers: {
         "User-Agent": "aistudio-build",
       },
@@ -297,8 +299,31 @@ export function isDailyQuotaExhausted(error: unknown): boolean {
   return false;
 }
 
+function isTimeoutOrAbortError(error: unknown): boolean {
+  if (
+    error instanceof Error &&
+    (error.name === "TimeoutError" || error.name === "AbortError")
+  ) {
+    return true;
+  }
+  const structured = parseStructuredGeminiError(error);
+  if (structured.code === 504 || structured.status === "DEADLINE_EXCEEDED") {
+    return true;
+  }
+  const lower = structured.message.toLowerCase();
+  return (
+    lower.includes("timeout") ||
+    lower.includes("timed out") ||
+    lower.includes("deadline_exceeded") ||
+    lower.includes("etimedout") ||
+    lower.includes("aborted") ||
+    /\b504\b/.test(lower)
+  );
+}
+
 function isRetryableTransientError(error: unknown): boolean {
   if (error instanceof AIParseError) return true;
+  if (isTimeoutOrAbortError(error)) return true;
   const structured = parseStructuredGeminiError(error);
   if (
     structured.code === 500 ||
@@ -316,13 +341,24 @@ function isRetryableTransientError(error: unknown): boolean {
     lower.includes("temporarily unavailable") ||
     lower.includes("internal error") ||
     lower.includes("internal server error") ||
-    lower.includes("timeout") ||
-    lower.includes("timed out") ||
-    lower.includes("deadline_exceeded") ||
-    lower.includes("etimedout") ||
     lower.includes("econnreset") ||
     lower.includes("socket hang up") ||
     lower.includes("fetch failed")
+  );
+}
+
+function is503UnavailableError(error: unknown): boolean {
+  const structured = parseStructuredGeminiError(error);
+  if (structured.code === 503 || structured.status === "UNAVAILABLE") {
+    return true;
+  }
+  const lower = structured.message.toLowerCase();
+  return (
+    /\b503\b/.test(lower) ||
+    lower.includes("unavailable") ||
+    lower.includes("high demand") ||
+    lower.includes("overloaded") ||
+    lower.includes("service unavailable")
   );
 }
 
@@ -449,7 +485,7 @@ export interface GeminiCallOptions<T> {
   estimatedInputTokens?: number;
   max429Retries?: number;
   onProgress?: ProgressCallback;
-  invoke: () => Promise<T>;
+  invoke: (activeModel: string) => Promise<T>;
   extractPromptTokenCount?: (res: T) => number | undefined;
 }
 
@@ -459,6 +495,7 @@ export interface GeminiCallOptions<T> {
  * - Reads RetryInfo.retryDelay / "retry in Xs" on 429, waits delay + 1s, retries up to 4x
  * - Stops immediately with https://ai.dev/rate-limit guidance when daily quota is exhausted
  * - Exponential backoff on 500/503/504/network/JSON errors
+ * - Automatically retries once with GEMINI_MODELS.FLASH_FALLBACK if 503 high-demand persists after retries
  * - Emits live progress updates so UI shows exact Burmese + English wait messages
  */
 export async function callGeminiWithQuota<T>(
@@ -474,6 +511,8 @@ export async function callGeminiWithQuota<T>(
     extractPromptTokenCount,
   } = options;
 
+  let activeModel = model;
+  let usedFlashFallback = false;
   let retries429 = 0;
   let retries5xx = 0;
   let lastError: unknown;
@@ -481,11 +520,11 @@ export async function callGeminiWithQuota<T>(
   while (true) {
     try {
       const result = await runSerializedUnderModelTpmLimiter(
-        model,
+        activeModel,
         estimatedInputTokens,
         onProgress,
         async (recordActualTokens) => {
-          const res = await invoke();
+          const res = await invoke(activeModel);
           const actual =
             extractPromptTokenCount?.(res) ??
             (res as { usageMetadata?: { promptTokenCount?: number } })
@@ -504,6 +543,26 @@ export async function callGeminiWithQuota<T>(
 
       if (isRateLimitError(err)) {
         if (isDailyQuotaExhausted(err)) {
+          const fallbackModel = GEMINI_MODELS.FLASH_FALLBACK;
+          if (
+            !usedFlashFallback &&
+            fallbackModel &&
+            fallbackModel !== activeModel
+          ) {
+            usedFlashFallback = true;
+            console.warn(
+              `[${contextLabel}] Daily Free Tier quota reached on ${activeModel}. Falling back once to Flash model (${fallbackModel}).`
+            );
+            activeModel = fallbackModel;
+            retries429 = 0;
+            retries5xx = 0;
+            onProgress?.({
+              stage: "model_fallback",
+              model: fallbackModel,
+              message: `Main model daily limit reached (${model}) — retrying automatically with Flash model (${fallbackModel})... (ပင်မမော်ဒယ် နေ့စဉ်ကန့်သတ်ချက်ပြည့်သဖြင့် Flash မော်ဒယ်ဖြင့် ဆက်လုပ်နေပါသည်)`,
+            });
+            continue;
+          }
           const msg = err instanceof Error ? err.message : String(err);
           throw new DailyQuotaExhaustedError(msg);
         }
@@ -521,29 +580,56 @@ export async function callGeminiWithQuota<T>(
             : 18 + retries429 * 4;
 
         console.warn(
-          `[${contextLabel}] 429 RESOURCE_EXHAUSTED on ${model} (attempt ${retries429}/${max429Retries}). Waiting ${waitSec}s before retry.`
+          `[${contextLabel}] 429 RESOURCE_EXHAUSTED on ${activeModel} (attempt ${retries429}/${max429Retries}). Waiting ${waitSec}s before retry.`
         );
-        await waitWithCountdown(waitSec, model, "waiting_quota", onProgress);
+        await waitWithCountdown(waitSec, activeModel, "waiting_quota", onProgress);
         continue;
       }
 
-      if (
-        isRetryableTransientError(err) &&
-        retries5xx < FREE_TIER_LIMITS.RETRY_5XX_BACKOFF_MS.length
-      ) {
+      const fallbackModel = GEMINI_MODELS.FLASH_FALLBACK;
+      const canFallbackToFlash = Boolean(
+        !usedFlashFallback && fallbackModel && fallbackModel !== activeModel
+      );
+      const maxTransientRetries =
+        canFallbackToFlash &&
+        (is503UnavailableError(err) || isTimeoutOrAbortError(err))
+          ? Math.min(2, FREE_TIER_LIMITS.RETRY_5XX_BACKOFF_MS.length)
+          : FREE_TIER_LIMITS.RETRY_5XX_BACKOFF_MS.length;
+
+      if (isRetryableTransientError(err) && retries5xx < maxTransientRetries) {
         const delayMs = FREE_TIER_LIMITS.RETRY_5XX_BACKOFF_MS[retries5xx];
         retries5xx++;
         const waitSec = Math.ceil(delayMs / 1000);
         console.warn(
-          `[${contextLabel}] Transient error on ${model} (attempt ${retries5xx}): ${err instanceof Error ? err.message : err}. Retrying in ${waitSec}s.`
+          `[${contextLabel}] Transient error on ${activeModel} (attempt ${retries5xx}): ${err instanceof Error ? err.message : err}. Retrying in ${waitSec}s.`
         );
         onProgress?.({
           stage: "retrying_transient",
           waitSec,
-          model,
+          model: activeModel,
           message: `Temporary AI server busy — retrying automatically in ${waitSec}s... (AI ဆာဗာ ခဏအလုပ်များနေပါသည် — ${toBurmeseDigits(waitSec)} စက္ကန့်အကြာ ပြန်ကြိုးစားပါမည်)`,
         });
         await new Promise((r) => setTimeout(r, delayMs));
+        continue;
+      }
+
+      // If main model still fails with 503 UNAVAILABLE / high demand or timeout after retries, retry once with Flash fallback
+      if (
+        canFallbackToFlash &&
+        (is503UnavailableError(err) || isTimeoutOrAbortError(err))
+      ) {
+        usedFlashFallback = true;
+        console.warn(
+          `[${contextLabel}] 503 UNAVAILABLE / high demand persisted on ${activeModel}. Falling back once to Flash model (${fallbackModel}).`
+        );
+        activeModel = fallbackModel;
+        retries429 = 0;
+        retries5xx = 0;
+        onProgress?.({
+          stage: "model_fallback",
+          model: fallbackModel,
+          message: `Main model busy (503 high demand) — retrying automatically with Flash model (${fallbackModel})... (ပင်မ AI မော်ဒယ် အလုပ်များနေသဖြင့် Flash မော်ဒယ်ဖြင့် အလိုအလျောက် ပြန်ကြိုးစားနေပါသည်)`,
+        });
         continue;
       }
 
@@ -557,7 +643,7 @@ export async function callGeminiJsonWithRetry<T>(options: {
   contextLabel: string;
   estimatedInputTokens?: number;
   onProgress?: ProgressCallback;
-  invokeGemini: () => Promise<{
+  invokeGemini: (activeModel: string) => Promise<{
     text?: string;
     usageMetadata?: { promptTokenCount?: number };
   }>;
@@ -577,8 +663,8 @@ export async function callGeminiJsonWithRetry<T>(options: {
     contextLabel,
     estimatedInputTokens,
     onProgress,
-    invoke: async () => {
-      const response = await invokeGemini();
+    invoke: async (activeModel) => {
+      const response = await invokeGemini(activeModel);
       const parsed = parseJsonSafely<T>(response.text, contextLabel);
       if (validateParsed && !validateParsed(parsed)) {
         throw new AIParseError(
@@ -799,12 +885,21 @@ export function createProgressResponder(
   let headersStarted = false;
   let clientAborted = false;
   let finished = false;
+  let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+
+  const clearHeartbeat = () => {
+    if (heartbeatTimer !== null) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+  };
 
   // Listen on `res` (ServerResponse), NOT `req`: Node emits `req` 'close'
   // immediately after Express finishes reading the POST JSON body.
   res.on("close", () => {
     if (!res.writableEnded) {
       clientAborted = true;
+      clearHeartbeat();
     }
   });
 
@@ -830,6 +925,7 @@ export function createProgressResponder(
   };
 
   const endStreamSafely = () => {
+    clearHeartbeat();
     try {
       if (!res.writableEnded && !res.destroyed) {
         res.end();
@@ -838,6 +934,22 @@ export function createProgressResponder(
       // Ignore end error on closed socket
     }
   };
+
+  // Emit a keep-alive heartbeat every 10s so hosting proxies never close idle streams
+  if (wantsStream) {
+    heartbeatTimer = setInterval(() => {
+      if (finished || clientAborted || res.writableEnded || res.destroyed) {
+        clearHeartbeat();
+        return;
+      }
+      writeNdjsonLine({
+        type: "progress",
+        stage: "heartbeat",
+        message: "Still working… (ဆက်လုပ်နေဆဲ)",
+      });
+    }, 10_000);
+    heartbeatTimer.unref?.();
+  }
 
   return {
     isStreaming: wantsStream,
@@ -848,6 +960,7 @@ export function createProgressResponder(
       }
     },
     sendResult: (data, statusCode = 200) => {
+      clearHeartbeat();
       if (finished || res.writableEnded) return;
       finished = true;
       if (wantsStream) {
@@ -868,6 +981,7 @@ export function createProgressResponder(
       }
     },
     sendError: (statusCode, errorBody) => {
+      clearHeartbeat();
       if (finished || res.writableEnded) return;
       finished = true;
       if (wantsStream) {
