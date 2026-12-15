@@ -21,6 +21,7 @@ import {
 import JSZip from 'jszip';
 import { MovieRecapProject } from '../data/recapCatalog';
 import { ExportAnalyticsPanel } from './ExportAnalyticsPanel';
+import { ExportResultPanel } from './ExportResultPanel';
 import {
   EXPORT_HISTORY_EVENT,
   ExportHistoryEntry,
@@ -29,6 +30,13 @@ import {
   getExportHistoryForProject,
   recordProjectExport,
 } from '../utils/exportHistoryStore';
+import {
+  RENDERS_UPDATED_EVENT,
+  SavedRenderRecord,
+  listRenders,
+  probeVideoMetadata,
+  saveRender,
+} from '../utils/renderStore';
 import {
   AtomicSyncUnit,
   ExportResolution,
@@ -157,6 +165,8 @@ export const VideoExportAndVeoModal: React.FC<VideoExportAndVeoModalProps> = ({
   const [renderStageText, setRenderStageText] = useState<string>('');
   const [renderedVideoUrl, setRenderedVideoUrl] = useState<string | null>(null);
   const [renderedFileName, setRenderedFileName] = useState<string>('');
+  const [finalRenderResult, setFinalRenderResult] =
+    useState<SavedRenderRecord | null>(null);
   const [renderError, setRenderError] = useState<string | null>(null);
   const [renderRateLimitUrl, setRenderRateLimitUrl] = useState<string | null>(null);
 
@@ -175,6 +185,8 @@ export const VideoExportAndVeoModal: React.FC<VideoExportAndVeoModalProps> = ({
   const [veoResultVideoUrl, setVeoResultVideoUrl] = useState<string | null>(
     null
   );
+  const [veoRenderResult, setVeoRenderResult] =
+    useState<SavedRenderRecord | null>(null);
   const [veoError, setVeoError] = useState<string | null>(null);
 
   const cancelRenderRef = useRef<boolean>(false);
@@ -214,6 +226,54 @@ export const VideoExportAndVeoModal: React.FC<VideoExportAndVeoModalProps> = ({
     window.addEventListener(EXPORT_HISTORY_EVENT, syncHistory);
     return () => {
       window.removeEventListener(EXPORT_HISTORY_EVENT, syncHistory);
+    };
+  }, [project.id, isOpen]);
+
+  // Restore latest saved renders from IndexedDB whenever modal opens or project/renders update
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+
+    const hydrateSavedRenders = async () => {
+      const saved = await listRenders(project.id);
+      if (cancelled) return;
+
+      const latestFinal =
+        saved.find((r) => r.kind === 'final') || saved[0] || null;
+      const latestVeo =
+        saved.find((r) => r.kind === 'veo' || r.kind === 'free_motion') || null;
+
+      setFinalRenderResult(latestFinal);
+      if (latestFinal) {
+        setRenderedFileName(latestFinal.fileName);
+        setRenderStageText((prev) =>
+          prev
+            ? prev
+            : `Saved Render Ready · ${latestFinal.fileName} (${formatBytesReadable(latestFinal.size)})`
+        );
+      } else {
+        setRenderedVideoUrl(null);
+        setRenderedFileName('');
+      }
+
+      setVeoRenderResult(latestVeo);
+      if (latestVeo) {
+        setVeoStatusLog((prev) =>
+          prev
+            ? prev
+            : `Saved Clip Ready · ${latestVeo.fileName} (${formatBytesReadable(latestVeo.size)})`
+        );
+      }
+    };
+
+    void hydrateSavedRenders();
+    const onRendersUpdated = () => {
+      void hydrateSavedRenders();
+    };
+    window.addEventListener(RENDERS_UPDATED_EVENT, onRendersUpdated);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(RENDERS_UPDATED_EVENT, onRendersUpdated);
     };
   }, [project.id, isOpen]);
 
@@ -1529,8 +1589,24 @@ export const VideoExportAndVeoModal: React.FC<VideoExportAndVeoModalProps> = ({
       }
 
       const fileName = `${project.id}_${exportResolution}_${ratio.replace(':', 'x')}_recap.mp4`;
-      const videoUrl = URL.createObjectURL(finalMp4Blob);
+      const srtText = buildSrtContent(workingUnits, 'mm_only');
+      const srtFileName = `${project.id}_myanmar.srt`;
+      const meta = await probeVideoMetadata(finalMp4Blob);
+      const savedFinal = await saveRender({
+        projectId: project.id,
+        fileName,
+        mimeType: finalMp4Blob.type || 'video/mp4',
+        blob: finalMp4Blob,
+        duration: meta.duration,
+        width: meta.width || width,
+        height: meta.height || height,
+        srtText,
+        srtFileName,
+        kind: 'final',
+      });
 
+      const videoUrl = URL.createObjectURL(finalMp4Blob);
+      setFinalRenderResult(savedFinal);
       setRenderedVideoUrl(videoUrl);
       setRenderedFileName(fileName);
       setRenderProgressPercent(100);
@@ -1656,7 +1732,21 @@ export const VideoExportAndVeoModal: React.FC<VideoExportAndVeoModalProps> = ({
       }
 
       const videoBlob = await dlRes.blob();
+      const veoFileName = `${project.id}_veo3_${veoAspectRatio.replace(':', 'x')}.mp4`;
+      const veoMeta = await probeVideoMetadata(videoBlob);
+      const savedVeo = await saveRender({
+        projectId: project.id,
+        fileName: veoFileName,
+        mimeType: videoBlob.type || 'video/mp4',
+        blob: videoBlob,
+        duration: veoMeta.duration,
+        width: veoMeta.width,
+        height: veoMeta.height,
+        kind: 'veo',
+      });
+
       const objectUrl = URL.createObjectURL(videoBlob);
+      setVeoRenderResult(savedVeo);
       setVeoResultVideoUrl(objectUrl);
       setVeoStatusLog(
         `Veo 3 MP4 Ready (${(videoBlob.size / 1048576).toFixed(2)} MB) · ${veoAspectRatio}`
@@ -1664,7 +1754,7 @@ export const VideoExportAndVeoModal: React.FC<VideoExportAndVeoModalProps> = ({
       recordProjectExport({
         projectId: project.id,
         projectTitle: project.englishTitle,
-        fileName: `${project.id}_veo3_${veoAspectRatio.replace(':', 'x')}.mp4`,
+        fileName: veoFileName,
         format: 'VEO_MP4',
         fileSizeBytes: videoBlob.size,
         outputRatio: veoAspectRatio,
@@ -1854,7 +1944,36 @@ export const VideoExportAndVeoModal: React.FC<VideoExportAndVeoModalProps> = ({
         const blob = await stopPromise;
         await audioCtx.close();
 
+        const freeFileName = `${project.id}_veo3_${veoAspectRatio.replace(':', 'x')}.webm`;
+        const freeMeta = await probeVideoMetadata(blob);
+        const freeSrt =
+          shots.length > 0
+            ? shots
+                .map((sh, idx) => {
+                  const sStart = idx * 3;
+                  const sEnd = (idx + 1) * 3;
+                  const pad = (n: number) => String(n).padStart(2, '0');
+                  const fmt = (sec: number) =>
+                    `00:${pad(Math.floor(sec / 60))}:${pad(sec % 60)},000`;
+                  return `${idx + 1}\n${fmt(sStart)} --> ${fmt(sEnd)}\n${sh.burmeseNarration}`;
+                })
+                .join('\n\n')
+            : undefined;
+        const savedFreeMotion = await saveRender({
+          projectId: project.id,
+          fileName: freeFileName,
+          mimeType: blob.type || mime,
+          blob,
+          duration: freeMeta.duration,
+          width: freeMeta.width || width,
+          height: freeMeta.height || height,
+          srtText: freeSrt,
+          srtFileName: `${project.id}_free_motion.srt`,
+          kind: 'free_motion',
+        });
+
         const url = URL.createObjectURL(blob);
+        setVeoRenderResult(savedFreeMotion);
         setVeoResultVideoUrl(url);
         setVeoStatusLog(
           `Scene Video Ready (${(blob.size / 1048576).toFixed(2)} MB) · ${veoAspectRatio} Free Studio Engine`
@@ -1862,7 +1981,7 @@ export const VideoExportAndVeoModal: React.FC<VideoExportAndVeoModalProps> = ({
         recordProjectExport({
           projectId: project.id,
           projectTitle: project.englishTitle,
-          fileName: `${project.id}_veo3_${veoAspectRatio.replace(':', 'x')}.webm`,
+          fileName: freeFileName,
           format: 'VEO_MP4',
           fileSizeBytes: blob.size,
           outputRatio: veoAspectRatio,
@@ -2587,31 +2706,35 @@ export const VideoExportAndVeoModal: React.FC<VideoExportAndVeoModalProps> = ({
                 </div>
               )}
 
-              {/* Rendered Video Preview & Direct Download Card */}
-              {renderedVideoUrl && (
-                <div className="border border-[#16A34A]/50 bg-[#0B0E14] rounded-xl p-4 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-xs text-[#4ADE80] font-medium">
-                      <CheckCircle2 className="w-4 h-4" />
-                      <span>{renderStageText}</span>
-                    </div>
-
-                    <a
-                      href={renderedVideoUrl}
-                      download={renderedFileName}
-                      className="px-4 py-2 bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-semibold rounded-lg flex items-center gap-1.5"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>Download {renderedFileName}</span>
-                    </a>
-                  </div>
-
-                  <video
-                    controls
-                    src={renderedVideoUrl}
-                    className="w-full max-h-64 rounded-lg border border-[#1E2430] bg-black"
-                  />
-                </div>
+              {/* Rendered Video Preview & Direct Download Card (persisted via IndexedDB) */}
+              {(finalRenderResult || renderedVideoUrl) && (
+                <ExportResultPanel
+                  blob={finalRenderResult?.blob}
+                  objectUrl={
+                    finalRenderResult ? undefined : renderedVideoUrl
+                  }
+                  fileName={
+                    finalRenderResult?.fileName || renderedFileName
+                  }
+                  mimeType={finalRenderResult?.mimeType || 'video/mp4'}
+                  durationSec={finalRenderResult?.duration}
+                  width={finalRenderResult?.width}
+                  height={finalRenderResult?.height}
+                  srtText={
+                    finalRenderResult?.srtText ||
+                    (project.units.length > 0
+                      ? buildSrtContent(project.units, 'mm_only')
+                      : undefined)
+                  }
+                  srtFileName={
+                    finalRenderResult?.srtFileName ||
+                    `${project.id}_myanmar.srt`
+                  }
+                  title={
+                    renderStageText ||
+                    'Saved Final Render · ပြန်ကြည့်ရန်နှင့် ဒေါင်းလုဒ်လုပ်ရန် အသင့်ဖြစ်ပါပြီ'
+                  }
+                />
               )}
 
               {/* Recent Export History Quick Strip */}
@@ -2825,43 +2948,45 @@ export const VideoExportAndVeoModal: React.FC<VideoExportAndVeoModalProps> = ({
                 </div>
               )}
 
-              {/* Generated Veo 3 Video Player & Actions */}
-              {veoResultVideoUrl && (
-                <div className="border border-[#16A34A]/50 bg-[#0B0E14] rounded-xl p-4 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-mono-tabular text-[#4ADE80]">
-                      {veoStatusLog}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => {
-                          onAttachGeneratedVeoVideo(veoResultVideoUrl, veoPrompt);
+              {/* Generated Veo 3 / Free Motion Synthesizer Video Player & Actions */}
+              {(veoRenderResult || veoResultVideoUrl) && (
+                <ExportResultPanel
+                  blob={veoRenderResult?.blob}
+                  objectUrl={veoRenderResult ? undefined : veoResultVideoUrl}
+                  fileName={
+                    veoRenderResult?.fileName ||
+                    `${project.id}_veo3_${veoAspectRatio.replace(':', 'x')}.mp4`
+                  }
+                  mimeType={veoRenderResult?.mimeType || 'video/mp4'}
+                  durationSec={veoRenderResult?.duration}
+                  width={veoRenderResult?.width}
+                  height={veoRenderResult?.height}
+                  srtText={veoRenderResult?.srtText}
+                  srtFileName={veoRenderResult?.srtFileName}
+                  title={
+                    veoStatusLog ||
+                    'Saved Scene Video · ပြန်ကြည့်ရန်နှင့် ဒေါင်းလုဒ်လုပ်ရန် အသင့်ဖြစ်ပါပြီ'
+                  }
+                  extraActions={
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const attachUrl =
+                          veoResultVideoUrl ||
+                          (veoRenderResult?.blob
+                            ? URL.createObjectURL(veoRenderResult.blob)
+                            : '');
+                        if (attachUrl) {
+                          onAttachGeneratedVeoVideo(attachUrl, veoPrompt);
                           onClose();
-                        }}
-                        className="px-3 py-1.5 bg-[#3B82F6] hover:bg-[#2563EB] text-white text-xs font-medium rounded-lg cursor-pointer"
-                      >
-                        Use as Studio Source Video
-                      </button>
-
-                      <a
-                        href={veoResultVideoUrl}
-                        download={`${project.id}_veo3_${veoAspectRatio.replace(':', 'x')}.mp4`}
-                        className="px-3 py-1.5 bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-medium rounded-lg flex items-center gap-1.5"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>Download MP4</span>
-                      </a>
-                    </div>
-                  </div>
-
-                  <video
-                    controls
-                    autoPlay
-                    loop
-                    src={veoResultVideoUrl}
-                    className="w-full max-h-64 rounded-lg border border-[#1E2430] bg-black"
-                  />
-                </div>
+                        }
+                      }}
+                      className="px-3 py-1.5 bg-[#3B82F6] hover:bg-[#2563EB] text-white text-xs font-medium rounded-lg cursor-pointer"
+                    >
+                      Use as Studio Source Video
+                    </button>
+                  }
+                />
               )}
 
               <div className="flex items-center justify-end gap-3 pt-2 border-t border-[#1E2430]">

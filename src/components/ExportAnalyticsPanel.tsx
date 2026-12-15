@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
   Clock,
@@ -7,6 +7,7 @@ import {
   FileText,
   Film,
   HardDrive,
+  Play,
   Trash2,
   Video,
 } from 'lucide-react';
@@ -18,6 +19,15 @@ import {
   formatBytesReadable,
   formatExportTimestamp,
 } from '../utils/exportHistoryStore';
+import {
+  RENDERS_UPDATED_EVENT,
+  SavedRenderRecord,
+  deleteRender,
+  getRender,
+  listRenders,
+} from '../utils/renderStore';
+import { formatShortTime } from '../utils/smartSyncEngine';
+import { ExportResultPanel } from './ExportResultPanel';
 
 interface ExportAnalyticsPanelProps {
   project: MovieRecapProject;
@@ -54,6 +64,60 @@ export const ExportAnalyticsPanel: React.FC<ExportAnalyticsPanelProps> = ({
   history,
   onSwitchToExportTab,
 }) => {
+  const [savedRenders, setSavedRenders] = useState<SavedRenderRecord[]>([]);
+  const [replayingRender, setReplayingRender] =
+    useState<SavedRenderRecord | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadSaved = async () => {
+      const list = await listRenders(project.id);
+      if (!cancelled) {
+        setSavedRenders(list);
+        setReplayingRender((prev) =>
+          prev && list.some((item) => item.id === prev.id) ? prev : null
+        );
+      }
+    };
+    void loadSaved();
+
+    const onUpdated = () => {
+      void loadSaved();
+    };
+    window.addEventListener(RENDERS_UPDATED_EVENT, onUpdated);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(RENDERS_UPDATED_EVENT, onUpdated);
+    };
+  }, [project.id]);
+
+  const handleReplaySavedRender = async (id: string) => {
+    const rec = await getRender(id);
+    if (!rec) return;
+    setReplayingRender(rec);
+  };
+
+  const handleDownloadSavedRender = async (id: string) => {
+    const rec = await getRender(id);
+    if (!rec) return;
+    const url = URL.createObjectURL(rec.blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = rec.fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+  };
+
+  const handleDeleteSavedRender = async (id: string) => {
+    await deleteRender(id);
+    if (replayingRender?.id === id) {
+      setReplayingRender(null);
+    }
+    setSavedRenders((prev) => prev.filter((item) => item.id !== id));
+  };
+
   const stats = useMemo(() => {
     const totalCount = history.length;
     const totalBytes = history.reduce((acc, item) => acc + item.fileSizeBytes, 0);
@@ -223,6 +287,122 @@ export const ExportAnalyticsPanel: React.FC<ExportAnalyticsPanelProps> = ({
               : '—'}
           </div>
         </div>
+      </div>
+
+      {/* Inline Replay Panel for Selected Saved Render */}
+      {replayingRender && (
+        <ExportResultPanel
+          blob={replayingRender.blob}
+          fileName={replayingRender.fileName}
+          mimeType={replayingRender.mimeType}
+          durationSec={replayingRender.duration}
+          width={replayingRender.width}
+          height={replayingRender.height}
+          srtText={replayingRender.srtText}
+          srtFileName={replayingRender.srtFileName}
+          title={`Replay · ${replayingRender.fileName}`}
+          onDismiss={() => setReplayingRender(null)}
+        />
+      )}
+
+      {/* Saved Video Renders in IndexedDB (Replay / Download / Delete) */}
+      <div className="border border-[#1E2430] bg-[#0B0E14] rounded-xl overflow-hidden">
+        <div className="px-4 py-2.5 border-b border-[#1E2430] bg-[#0E131D] flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="font-semibold text-white font-myanmar">
+            Saved Video Renders (IndexedDB) · သိမ်းဆည်းထားသော ဗီဒီယိုများ
+          </span>
+          <span className="text-[11px] font-mono-tabular text-[#4ADE80]">
+            {savedRenders.length} saved video(s)
+          </span>
+        </div>
+
+        {savedRenders.length === 0 ? (
+          <div className="p-4 text-xs text-[#94A3B8] font-myanmar">
+            No saved video renders for this project in browser IndexedDB yet. Render an MP4 or Veo clip to replay and download anytime.
+          </div>
+        ) : (
+          <div className="divide-y divide-[#181E29]">
+            {savedRenders.map((item) => {
+              const isReplaying = replayingRender?.id === item.id;
+              return (
+                <div
+                  key={item.id}
+                  className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 hover:bg-[#131926] transition-colors"
+                >
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="flex items-center gap-2 text-xs text-white font-mono-tabular">
+                      <Film className="w-3.5 h-3.5 text-[#60A5FA] shrink-0" />
+                      <span className="truncate font-semibold">
+                        {item.fileName}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] font-mono-tabular text-[#94A3B8]">
+                      <span>{formatExportTimestamp(item.createdAt)}</span>
+                      <span className="text-[#CBD5E1]">
+                        {formatBytesReadable(item.size)}
+                      </span>
+                      {item.duration > 0 && (
+                        <span className="text-[#60A5FA]">
+                          {formatShortTime(item.duration)}
+                        </span>
+                      )}
+                      {item.width && item.height ? (
+                        <span>
+                          {item.width}×{item.height}
+                        </span>
+                      ) : null}
+                      {item.kind && (
+                        <span className="text-[#4ADE80] uppercase">
+                          {item.kind === 'free_motion'
+                            ? 'FREE MOTION'
+                            : item.kind}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        isReplaying
+                          ? setReplayingRender(null)
+                          : void handleReplaySavedRender(item.id)
+                      }
+                      className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
+                        isReplaying
+                          ? 'bg-[#3B82F6] border-[#3B82F6] text-white'
+                          : 'bg-[#19202E] hover:bg-[#232C3F] border-[#2B3548] text-[#60A5FA]'
+                      }`}
+                    >
+                      <Play className="w-3 h-3" />
+                      <span>{isReplaying ? 'Playing' : 'Replay'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleDownloadSavedRender(item.id)}
+                      className="px-2.5 py-1.5 bg-[#16A34A]/20 hover:bg-[#16A34A]/35 border border-[#16A34A]/50 text-[#4ADE80] text-xs font-semibold rounded-lg flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Download className="w-3 h-3" />
+                      <span>Download</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteSavedRender(item.id)}
+                      aria-label={`Delete ${item.fileName}`}
+                      className="px-2.5 py-1.5 bg-[#19202E] hover:bg-[#3B1D24] border border-[#2B3548] hover:border-[#6E303D] text-[#94A3B8] hover:text-[#FCA5A5] text-xs font-medium rounded-lg flex items-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>Delete</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {history.length === 0 ? (
