@@ -9,7 +9,7 @@ import {
   Download,
   Plus,
   Trash2,
-  Sparkles,
+  Film,
   Square,
   CheckCircle2,
   AlertTriangle,
@@ -79,7 +79,7 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
   const [activeBottomTab, setActiveBottomTab] = useState<'segments' | 'logs'>('segments');
   const [isPipelineRunning, setIsPipelineRunning] = useState<boolean>(false);
   const [isMakingFiveMinMp4, setIsMakingFiveMinMp4] = useState<boolean>(false);
-  const [pipelineStepLabel, setPipelineStepLabel] = useState<string>('IDLE · READY');
+  const [pipelineStepLabel, setPipelineStepLabel] = useState<string>('Ready');
   const [pipelineError, setPipelineError] = useState<{
     message: string;
     messageMm?: string;
@@ -95,9 +95,9 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
     autoStart?: boolean;
   }>({ isOpen: false, mode: 'export', autoStart: false });
   const [logs, setLogs] = useState<string[]>([
-    `[SYSTEM] Loaded job "${project.englishTitle}" (${project.units.length} V2 local sync units)`,
-    `[SYNC] Segmentation profile: v23_v2_local_sync_4p2_5p6 · Boundary: v2_full_coverage_midpoint`,
-    `[VOICE] Narrator preset: ${project.voicePersona} · Rate: ${project.edgeRatePercent >= 0 ? '+' : ''}${project.edgeRatePercent}% · Short pauses: ON (~0.25s)`,
+    `[SYSTEM] Loaded "${project.englishTitle}" (${project.units.length} lines)`,
+    `[SYNC] Profile: smart sync · Midpoint boundary`,
+    `[VOICE] Voice: ${project.voicePersona} · Rate: ${project.edgeRatePercent >= 0 ? '+' : ''}${project.edgeRatePercent}%`,
   ]);
 
   const stopRequestedRef = useRef<boolean>(false);
@@ -123,7 +123,7 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
   useEffect(() => {
     setCustomVideoObjectUrl(attachedVideoUrl || project.sourceVideoUrl || null);
     if (attachedVideoUrl || project.sourceVideoUrl) {
-      appendLog(`🎬 Source video auto-attached and ready for Studio & Final Render`);
+      appendLog(`Source video attached and ready for preview and render`);
     }
   }, [project.id, attachedVideoUrl, project.sourceVideoUrl]);
 
@@ -274,7 +274,7 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
       setDrawBlurMode(false);
       setTempBlurRect(null);
       appendLog(
-        `🔲 Added watermark blur box (${Math.round(newBox.w * 100)}% × ${Math.round(newBox.h * 100)}%) at (${newBox.x}, ${newBox.y})`
+        `Added watermark blur box (${Math.round(newBox.w * 100)}% × ${Math.round(newBox.h * 100)}%) at (${newBox.x}, ${newBox.y})`
       );
     }
     setDragState(null);
@@ -284,7 +284,7 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
     if (!selectedBlurId) return;
     const filtered = project.overlays.blurBoxes.filter((b) => b.id !== selectedBlurId);
     updateOverlays({ blurBoxes: filtered });
-    appendLog(`🗑️ Deleted watermark blur box ${selectedBlurId}`);
+    appendLog(`Deleted watermark blur box ${selectedBlurId}`);
     setSelectedBlurId(null);
   };
 
@@ -298,8 +298,8 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
 
     try {
       // STEP 1: Build Story Context Memory
-      setPipelineStepLabel('STEP 1/3 · BUILDING STORY MEMORY');
-      appendLog(`🧠 STEP 1 — Building Story Context Memory for "${project.englishTitle}"...`);
+      setPipelineStepLabel('Step 1/3 · Story memory');
+      appendLog(`Step 1 — Building story memory for "${project.englishTitle}"...`);
       const ctxData = await fetchWithProgress<{ memory?: MovieRecapProject['storyContext'] }>(
         '/api/recap/story-context',
         {
@@ -316,20 +316,20 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
 
       const updatedMemory = ctxData.memory || project.storyContext;
       appendLog(
-        `✅ Story Context updated — ${updatedMemory.characters?.length || 0} characters, ${updatedMemory.plot_state?.length || 0} plot states`
+        `Story memory updated — ${updatedMemory.characters?.length || 0} characters, ${updatedMemory.plot_state?.length || 0} plot states`
       );
 
       if (stopRequestedRef.current) {
-        appendLog('⏹️ Safe stop checkpoint reached after Story Context pass.');
-        setPipelineStepLabel('STOPPED SAFELY · RESUMABLE');
+        appendLog('Stopped safely after story memory pass.');
+        setPipelineStepLabel('Stopped');
         setIsPipelineRunning(false);
         return;
       }
 
       // STEP 2: Context-Aware Burmese Narration Translation
-      setPipelineStepLabel('STEP 2/3 · TRANSLATING TO BURMESE NARRATOR');
+      setPipelineStepLabel('Step 2/3 · Burmese narration');
       appendLog(
-        `🌐 STEP 2 — Translating ${project.units.length} atomic sync units into natural spoken Burmese...`
+        `Step 2 — Translating ${project.units.length} lines into natural spoken Burmese...`
       );
       const trData = await fetchWithProgress<{
         warnings?: string[];
@@ -354,7 +354,7 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
 
       if (Array.isArray(trData.warnings)) {
         for (const w of trData.warnings) {
-          appendLog(`⚠️ ${w}`);
+          appendLog(`Warning: ${w}`);
         }
       }
 
@@ -370,7 +370,7 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
       }));
 
       // STEP 3: Recompute V2 Midpoint & 30fps Smart Sync Plan (merging narrow Recap windows to keep 0.95x-1.10x)
-      setPipelineStepLabel('STEP 3/3 · COMPUTING 30FPS SMART SYNC');
+      setPipelineStepLabel('Step 3/3 · Computing timing');
       const syncedUnits = isRecapMode
         ? mergeSegmentsForRecapWindowFit(mergedUnits, {
             edgeRatePercent: project.edgeRatePercent,
@@ -393,9 +393,9 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
       });
 
       appendLog(
-        `✅ smart_sync_plan.json READY — ${syncedUnits.length} V2 local sync units aligned within <= 0.5 frame @ 30fps`
+        `Sync plan ready — ${syncedUnits.length} lines aligned @ 30fps`
       );
-      setPipelineStepLabel('SYNC OK · PLAN READY');
+      setPipelineStepLabel('Sync ready');
     } catch (err: unknown) {
       const payload = extractApiErrorPayload(err);
       const msg = err instanceof Error ? err.message : 'Pipeline execution error';
@@ -405,8 +405,8 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
         messageMm: typeof payload?.errorMm === 'string' ? payload.errorMm : undefined,
         rateLimitUrl,
       });
-      appendLog(`❌ Pipeline Error: ${msg}`);
-      setPipelineStepLabel('ERROR · CHECK LOGS');
+      appendLog(`Error: ${msg}`);
+      setPipelineStepLabel('Error · check logs');
     } finally {
       setIsPipelineRunning(false);
     }
@@ -417,7 +417,7 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
     if (isSynthesizingSegmentId !== null) return;
     setIsSynthesizingSegmentId(unit.id);
     appendLog(
-      `🎙️ Synthesizing & fitting Burmese TTS for ID ${String(unit.id).padStart(5, '0')} (${project.voicePersona})...`
+      `Generating Burmese voice for ID ${String(unit.id).padStart(5, '0')} (${project.voicePersona})...`
     );
 
     try {
@@ -427,7 +427,7 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
         shortPauses: project.overlays.shortPauses,
         edgeRatePercent: project.edgeRatePercent,
         storyContext: project.storyContext,
-        onStatus: (msg) => appendLog(`⏱️ ${msg}`),
+        onStatus: (msg) => appendLog(msg),
       });
 
       const updatedUnits = project.units.map((u) =>
@@ -472,7 +472,7 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
           ? ` · Shortened x${fitRes.shortenAttempts}`
           : '';
       appendLog(
-        `✅ SYNC ${fitRes.fitStatus} ID ${String(unit.id).padStart(5, '0')} — Audio=${fitRes.ttsDuration}s${rateBadge}${shortenNote} | Speed=${targetSeg?.speedFactor}x | Frames=${targetSeg?.frameCount30fps}f`
+        `Sync ${fitRes.fitStatus} ID ${String(unit.id).padStart(5, '0')} — Audio=${fitRes.ttsDuration}s${rateBadge}${shortenNote} | Speed=${targetSeg?.speedFactor}x | Frames=${targetSeg?.frameCount30fps}f`
       );
 
       if (activeAudioRef.current) {
@@ -484,7 +484,7 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
       audio.play().catch(() => {});
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'TTS error';
-      appendLog(`❌ TTS Error on ID ${String(unit.id).padStart(5, '0')}: ${msg}`);
+      appendLog(`Voice error on ID ${String(unit.id).padStart(5, '0')}: ${msg}`);
     } finally {
       setIsSynthesizingSegmentId(null);
     }
@@ -499,7 +499,7 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
     a.download = filename;
     a.click();
     URL.revokeObjectURL(url);
-    appendLog(`📦 Exported ${filename}`);
+    appendLog(`Exported ${filename}`);
   };
 
   const handleExportSmartSyncPlan = () => {
@@ -545,9 +545,9 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
 
       // 1. Download source MP4 on server if not already attached
       if (!videoUrl && workingProject.sourceYoutubeUrl) {
-        setPipelineStepLabel('DOWNLOADING YOUTUBE MP4...');
+        setPipelineStepLabel('Downloading YouTube MP4...');
         appendLog(
-          `📥 Starting server YouTube download (max 720p MP4) for ${workingProject.sourceYoutubeUrl}...`
+          `Starting server YouTube download (max 720p MP4) for ${workingProject.sourceYoutubeUrl}...`
         );
         const startRes = await fetch('/api/source/youtube', {
           method: 'POST',
@@ -557,14 +557,14 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
         const startData = await startRes.json();
         if (!startRes.ok || !startData.jobId) {
           const errMsg = startData.error || 'Server video download failed.';
-          appendLog(`❌ Server download error: ${errMsg}`);
+          appendLog(`Server download error: ${errMsg}`);
           onUpdateProject({
             ...workingProject,
             sourceDownloadError: errMsg,
             sourceDownloadErrorMm: startData.errorMm,
             sourceDownloadErrorDetail: startData.detail,
           });
-          setPipelineStepLabel('DOWNLOAD FAILED · UPLOAD MP4');
+          setPipelineStepLabel('Download failed · upload MP4');
           setVideoModalState({ isOpen: true, mode: 'export', autoStart: false });
           return;
         }
@@ -584,15 +584,15 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
             if (!stRes.ok) continue;
             const st = await stRes.json();
             const pct = Number(st.progressPercent) || 0;
-            setPipelineStepLabel(`DOWNLOADING VIDEO (${pct}%)`);
+            setPipelineStepLabel(`Downloading video (${pct}%)`);
             if (st.status === 'ready' && st.videoUrl) {
               readyUrl = String(st.videoUrl);
               break;
             }
             if (st.status === 'failed') {
               const errMsg = st.error || 'Server video download failed.';
-              appendLog(`❌ Server download error (${st.errorCode}): ${errMsg}`);
-              if (st.detail) appendLog(`   Detail: ${st.detail}`);
+              appendLog(`Server download error (${st.errorCode}): ${errMsg}`);
+              if (st.detail) appendLog(`Detail: ${st.detail}`);
               onUpdateProject({
                 ...workingProject,
                 sourceDownloadJobId: dlJobId,
@@ -600,7 +600,7 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
                 sourceDownloadErrorMm: st.errorMm,
                 sourceDownloadErrorDetail: st.detail,
               });
-              setPipelineStepLabel('DOWNLOAD FAILED · UPLOAD MP4');
+              setPipelineStepLabel('Download failed · upload MP4');
               setVideoModalState({ isOpen: true, mode: 'export', autoStart: false });
               return;
             }
@@ -620,7 +620,7 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
             sourceDownloadErrorDetail: undefined,
           };
           onUpdateProject(workingProject);
-          appendLog(`✅ YouTube 720p MP4 downloaded and attached (${readyUrl})`);
+          appendLog(`YouTube 720p MP4 downloaded and attached (${readyUrl})`);
         }
       }
 
@@ -629,8 +629,8 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
         (u) => !u.translation || u.translation.trim() === ''
       );
       if (needsTranslation) {
-        setPipelineStepLabel('FITTING BURMESE NARRATION...');
-        appendLog('🌐 Generating concise Burmese narration fitted to clip budgets...');
+        setPipelineStepLabel('Fitting Burmese narration...');
+        appendLog('Generating concise Burmese narration fitted to clip budgets...');
         try {
           const trData = await fetchWithProgress<{
             items?: Array<{ id: number; translation: string }>;
@@ -681,9 +681,9 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
             messageMm: typeof payload?.errorMm === 'string' ? payload.errorMm : undefined,
             rateLimitUrl,
           });
-          appendLog(`❌ Narration Error: ${msg}`);
+          appendLog(`Narration error: ${msg}`);
           if (payload?.code === 'DAILY_QUOTA_EXCEEDED') {
-            setPipelineStepLabel('DAILY QUOTA EXCEEDED');
+            setPipelineStepLabel('Daily limit reached');
             return;
           }
         }
@@ -692,7 +692,7 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
       }
 
       // 3. Launch Export Modal in auto-render mode (TTS + 5-min MP4 render + auto-download)
-      setPipelineStepLabel('RENDERING 5-MIN MP4...');
+      setPipelineStepLabel('Rendering 5-min MP4...');
       setVideoModalState({
         isOpen: true,
         mode: 'export',
@@ -712,7 +712,7 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
       const url = URL.createObjectURL(file);
       setCustomVideoObjectUrl(url);
     }
-    appendLog(`🎬 Attached local video source: ${file.name} (${(file.size / 1048576).toFixed(1)} MB)`);
+    appendLog(`Attached local video source: ${file.name} (${(file.size / 1048576).toFixed(1)} MB)`);
   };
 
   const [canvasW, canvasH] = getOutputCanvasSize(project.overlays.outputRatio);
@@ -725,16 +725,16 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
 
   return (
     <div className="max-w-[1440px] mx-auto px-3 sm:px-6 py-4 sm:py-5 space-y-4">
-      {/* Top Studio Source & Job Control Bar (Upgraded from controller.py row 1) */}
-      <div className="border border-[#1E2430] bg-[#11151E] rounded-xl p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
-        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 min-w-0 w-full xl:w-auto">
-          <label className="text-xs font-medium text-[#94A3B8] whitespace-nowrap">
-            Active Recap Job
+      {/* Top Studio Source & Job Control Bar */}
+      <div className="studio-panel p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+        <div className="flex flex-wrap items-center gap-2 min-w-0 w-full xl:w-auto">
+          <label className="text-xs font-medium text-[#9A9EA6] whitespace-nowrap">
+            Active job
           </label>
           <select
             value={project.id}
             onChange={(e) => onSelectProject(e.target.value)}
-            className="w-full sm:w-auto max-w-full sm:max-w-[280px] px-3 py-2 bg-[#0B0E14] border border-[#262F40] rounded-lg text-xs text-white font-myanmar focus:outline-none focus:border-[#3B82F6]"
+            className="studio-select w-full sm:w-auto max-w-full sm:max-w-[260px] px-3 py-1.5 text-xs font-myanmar"
           >
             {projects.map((p) => (
               <option key={p.id} value={p.id}>
@@ -743,9 +743,9 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
             ))}
           </select>
 
-          <label className="px-3 py-2 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] text-xs font-medium text-[#E7EAF0] rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0">
-            <Upload className="w-3.5 h-3.5 text-[#60A5FA]" />
-            <span>{customVideoObjectUrl ? 'Replace Video' : 'Load Local MP4'}</span>
+          <label className="studio-btn-secondary px-3 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0">
+            <Upload className="w-3.5 h-3.5 text-[#E8833A]" strokeWidth={1.75} />
+            <span>{customVideoObjectUrl ? 'Replace video' : 'Load local MP4'}</span>
             <input
               type="file"
               accept="video/*"
@@ -756,43 +756,43 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
 
           <button
             onClick={() => setVideoModalState({ isOpen: true, mode: 'veo' })}
-            className="px-3 py-2 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] text-xs font-medium text-[#E7EAF0] rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            className="studio-btn-secondary px-3 py-1.5 text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <Video className="w-3.5 h-3.5 text-[#60A5FA]" />
-            <span>Generate Scene Video (Veo 3)</span>
+            <Video className="w-3.5 h-3.5 text-[#E8833A]" strokeWidth={1.75} />
+            <span>Generate clip (Veo 3)</span>
           </button>
 
           <button
             onClick={onOpenLiveVoiceModal}
-            className="px-3 py-2 bg-[#161F30] hover:bg-[#1E2B42] border border-[#3B82F6]/50 text-xs font-semibold text-[#60A5FA] rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            className="studio-btn-secondary px-3 py-1.5 text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <Mic className="w-3.5 h-3.5 text-[#4ADE80]" />
-            <span>Live Voice Director</span>
+            <Mic className="w-3.5 h-3.5 text-[#3FB37F]" strokeWidth={1.75} />
+            <span>Live voice director</span>
           </button>
 
           <button
             onClick={onOpenNewJobModal}
-            className="px-3 py-2 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] text-xs font-medium text-[#E7EAF0] rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            className="studio-btn-secondary px-3 py-1.5 text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5 text-[#60A5FA]" />
-            <span>New Recap Job</span>
+            <Plus className="w-3.5 h-3.5 text-[#E8833A]" strokeWidth={1.75} />
+            <span>New job</span>
           </button>
         </div>
 
-        {/* Pipeline Execution Controls (START / RESUME, STOP SAFELY & FINAL VIDEO EXPORT) */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          <span className="text-xs font-mono-tabular text-[#60A5FA]">
+        {/* Pipeline Execution Controls */}
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-mono-tabular text-[#9A9EA6]">
             {pipelineStepLabel}
           </span>
 
           <button
             onClick={handleRunFullPipeline}
             disabled={isPipelineRunning}
-            className="px-4 py-2 bg-[#3B82F6] hover:bg-[#2563EB] disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            className="studio-btn-primary px-3.5 py-1.5 text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
           >
-            <Sparkles className="w-3.5 h-3.5" />
+            <Film className="w-3.5 h-3.5" strokeWidth={1.75} />
             <span>
-              {isPipelineRunning ? 'Running Gemini Pipeline...' : 'START / RESUME PIPELINE'}
+              {isPipelineRunning ? 'Running pipeline...' : 'Start / Resume'}
             </span>
           </button>
 
@@ -800,13 +800,13 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
             <button
               onClick={handleMakeFiveMinRecapMp4}
               disabled={isMakingFiveMinMp4 || isPipelineRunning}
-              className="px-4 py-2 bg-[#16A34A] hover:bg-[#15803D] disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              className="studio-btn-secondary px-3.5 py-1.5 text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
             >
-              <Sparkles className="w-3.5 h-3.5" />
+              <Film className="w-3.5 h-3.5 text-[#3FB37F]" strokeWidth={1.75} />
               <span>
                 {isMakingFiveMinMp4
                   ? 'Preparing 5-min MP4...'
-                  : 'Make 5-min Recap MP4'}
+                  : 'Make 5-min recap MP4'}
               </span>
             </button>
           )}
@@ -815,62 +815,76 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
             onClick={() =>
               setVideoModalState({ isOpen: true, mode: 'export', autoStart: false })
             }
-            className="px-4 py-2 bg-[#1E293B] hover:bg-[#28354C] border border-[#3B82F6]/50 text-white text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            className="studio-btn-secondary px-3.5 py-1.5 text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <Download className="w-3.5 h-3.5 text-[#4ADE80]" />
-            <span>Render & Download Video</span>
+            <Download className="w-3.5 h-3.5 text-[#3FB37F]" strokeWidth={1.75} />
+            <span>Render video</span>
           </button>
 
           <button
             onClick={() => {
               stopRequestedRef.current = true;
-              appendLog('⏹️ STOP SAFELY requested — will halt at next checkpoint.');
+              appendLog('Stop requested — halting at next checkpoint.');
             }}
             disabled={!isPipelineRunning}
-            className="px-3.5 py-2 bg-[#3B1D24] hover:bg-[#4F242E] disabled:opacity-40 border border-[#6E303D] text-[#FCA5A5] text-xs font-medium rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            className="studio-btn-secondary px-3 py-1.5 disabled:opacity-40 text-[#E5534B] text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <Square className="w-3.5 h-3.5" />
-            <span>STOP SAFELY</span>
+            <Square className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <span>Stop</span>
           </button>
         </div>
       </div>
 
       {pipelineError && (
-        <div className="p-3.5 rounded-xl bg-[#3B1D24] border border-[#7F2D3B] text-xs space-y-1.5">
-          <div className="font-semibold text-[#FECACA]">{pipelineError.message}</div>
-          {pipelineError.messageMm && (
-            <div className="text-[#FCA5A5] font-myanmar">{pipelineError.messageMm}</div>
-          )}
-          {pipelineError.rateLimitUrl && (
-            <div>
-              <a
-                href={pipelineError.rateLimitUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 font-semibold text-[#93C5FD] hover:text-white underline"
-              >
-                Check Gemini Free Tier Quota &amp; Limits: {pipelineError.rateLimitUrl} ↗
-              </a>
-            </div>
-          )}
+        <div className="studio-panel border-l-[3px] border-l-[#E5534B] p-3.5 text-xs flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1 flex-1 min-w-0">
+            <div className="font-medium text-[#E8E9EB]">{pipelineError.message}</div>
+            {pipelineError.messageMm && (
+              <div className="text-[#9A9EA6] font-myanmar">{pipelineError.messageMm}</div>
+            )}
+            {pipelineError.rateLimitUrl && (
+              <div>
+                <a
+                  href={pipelineError.rateLimitUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 font-medium text-[#E8833A] hover:text-[#F0954F] underline"
+                >
+                  Check free tier quota limits
+                </a>
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={handleRunFullPipeline}
+            className="studio-btn-secondary px-3 py-1.5 text-xs cursor-pointer shrink-0"
+          >
+            Retry
+          </button>
         </div>
       )}
 
-      {/* YOUTUBE SERVER DOWNLOAD FALLBACK BANNER (shown only when server download failed and no local MP4 attached) */}
+      {/* YOUTUBE SERVER DOWNLOAD FALLBACK BANNER */}
       {isYoutubeProject && !effectiveStudioVideoUrl && (
-        <div className="border border-[#D97706]/50 bg-[#271C0B] rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="studio-panel border-l-[3px] border-l-[#D9A23A] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-2.5">
-            <AlertTriangle className="w-4 h-4 text-[#FBBF24] shrink-0 mt-0.5" />
+            <AlertTriangle className="w-4 h-4 text-[#D9A23A] shrink-0 mt-0.5" strokeWidth={1.75} />
             <div className="space-y-1 text-xs">
-              <div className="font-semibold text-[#FDE68A]">
+              <div className="font-medium text-[#E8E9EB]">
                 {project.sourceDownloadError
                   ? `YouTube server download failed: ${project.sourceDownloadError}`
-                  : 'Upload the MP4 of this video to render (or retry server download)'}
+                  : 'Upload the MP4 of this video to render, or retry server download'}
               </div>
               {project.sourceDownloadErrorDetail && (
-                <div className="text-[11px] font-mono-tabular text-[#FCA5A5] bg-[#1B1209] border border-[#653B0C] rounded px-2 py-1 break-words">
-                  Detail: {project.sourceDownloadErrorDetail}
-                </div>
+                <details className="text-[11px] text-[#9A9EA6]">
+                  <summary className="cursor-pointer hover:text-[#E8E9EB]">
+                    Technical details
+                  </summary>
+                  <div className="mt-1 font-mono-tabular bg-[#0F1012] border border-[#2C2F34] rounded px-2 py-1 break-words">
+                    {project.sourceDownloadErrorDetail}
+                  </div>
+                </details>
               )}
             </div>
           </div>
@@ -880,13 +894,13 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
               type="button"
               onClick={handleMakeFiveMinRecapMp4}
               disabled={isMakingFiveMinMp4}
-              className="px-3 py-1.5 bg-[#19202E] hover:bg-[#232C3F] border border-[#3B82F6]/50 text-[#60A5FA] text-xs font-semibold rounded-lg cursor-pointer"
+              className="studio-btn-secondary px-3 py-1.5 text-xs cursor-pointer"
             >
-              Retry Download
+              Retry
             </button>
-            <label className="px-3.5 py-1.5 bg-[#D97706] hover:bg-[#B45309] text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 cursor-pointer">
-              <Upload className="w-3.5 h-3.5" />
-              <span>Upload MP4 Video</span>
+            <label className="studio-btn-primary px-3 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer">
+              <Upload className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <span>Upload MP4</span>
               <input
                 type="file"
                 accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
@@ -898,30 +912,30 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
         </div>
       )}
 
-      {/* 3-PANE STUDIO WORKSPACE (Left: Translation & Voice Settings | Center: Interactive Preview & Logs | Right: Production Tools) */}
+      {/* 3-PANE STUDIO WORKSPACE */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         {/* LEFT PANE (3 cols): Translation, Voice & Smart Sync Settings */}
-        <div className="lg:col-span-3 border border-[#1E2430] bg-[#11151E] rounded-xl p-4 space-y-5">
-          <div className="border-b border-[#1E2430] pb-3">
-            <h2 className="text-sm font-semibold text-white">
-              Translation & Voice Settings
+        <div className="lg:col-span-3 studio-panel p-4 space-y-4">
+          <div className="border-b border-[#2C2F34] pb-3">
+            <h2 className="text-[13px] font-semibold text-[#E8E9EB]">
+              Translation & voice
             </h2>
-            <p className="text-xs text-[#94A3B8] mt-0.5">
-              English → Myanmar · Narrator Only · Smart Sync
+            <p className="text-xs text-[#9A9EA6] mt-0.5">
+              English → Myanmar · Smart sync
             </p>
           </div>
 
           {/* Narrator Voice Persona */}
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
-              <label className="block text-xs font-medium text-[#CBD5E1]">
-                Burmese Narrator Voice
+              <label className="block text-xs font-medium text-[#9A9EA6]">
+                Burmese narrator
               </label>
               <span
                 className={`px-1.5 py-0.5 rounded text-[10px] font-mono-tabular border ${
                   project.ttsEngine === 'gemini'
-                    ? 'bg-[#2A1D12] border-[#D97706]/60 text-[#FBBF24]'
-                    : 'bg-[#0F241B] border-[#16A34A]/60 text-[#4ADE80]'
+                    ? 'bg-[#1F2125] border-[#D9A23A]/50 text-[#D9A23A]'
+                    : 'bg-[#1F2125] border-[#3FB37F]/50 text-[#3FB37F]'
                 }`}
               >
                 {project.ttsEngine === 'gemini' ? 'Gemini TTS' : 'Edge TTS'}
@@ -934,22 +948,22 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
                   voicePersona: e.target.value as EdgeVoiceId,
                 })
               }
-              className="w-full px-3 py-2 bg-[#0B0E14] border border-[#242B3A] rounded-lg text-xs text-white focus:outline-none focus:border-[#3B82F6]"
+              className="studio-select w-full px-3 py-1.5 text-xs"
             >
               <option value="my-MM-ThihaNeural">
-                my-MM-ThihaNeural (Male Deep Narrator)
+                Thiha (Male deep narrator)
               </option>
               <option value="my-MM-NilarNeural">
-                my-MM-NilarNeural (Female Expressive Narrator)
+                Nilar (Female narrator)
               </option>
             </select>
           </div>
 
-          {/* TTS Speed (-50% to +100%) */}
+          {/* TTS Speed */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-[#CBD5E1]">Narrator Speed</span>
-              <span className="font-mono-tabular text-[#60A5FA]">
+              <span className="text-[#9A9EA6]">Narrator speed</span>
+              <span className="font-mono-tabular text-[#E8833A]">
                 {project.edgeRatePercent >= 0
                   ? `+${project.edgeRatePercent}%`
                   : `${project.edgeRatePercent}%`}
@@ -964,15 +978,15 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
               onChange={(e) =>
                 updateVoiceOrSyncSettings({ edgeRatePercent: Number(e.target.value) })
               }
-              className="w-full accent-[#3B82F6]"
+              className="w-full accent-[#E8833A]"
             />
           </div>
 
-          {/* Voice Volume (50% to 300% with dB readout) */}
+          {/* Voice Volume */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-[#CBD5E1]">Voice Volume</span>
-              <span className="font-mono-tabular text-[#60A5FA]">
+              <span className="text-[#9A9EA6]">Voice volume</span>
+              <span className="font-mono-tabular text-[#E8833A]">
                 {volumePercentToDb(project.overlays.voiceVolumePercent)}
               </span>
             </div>
@@ -985,33 +999,36 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
               onChange={(e) =>
                 updateOverlays({ voiceVolumePercent: Number(e.target.value) })
               }
-              className="w-full accent-[#3B82F6]"
+              className="w-full accent-[#E8833A]"
             />
           </div>
 
           {/* Short Pauses Toggle */}
-          <label className="flex items-start gap-2.5 cursor-pointer pt-1">
+          <label className="flex items-start gap-2 cursor-pointer pt-1">
             <input
               type="checkbox"
               checked={project.overlays.shortPauses}
               onChange={(e) => updateOverlays({ shortPauses: e.target.checked })}
-              className="mt-0.5 accent-[#3B82F6]"
+              className="mt-0.5 accent-[#E8833A]"
             />
-            <span className="text-xs text-[#CBD5E1] leading-snug">
-              Short pauses (~0.25s between lines instead of ~1.0s silence)
+            <span className="text-xs text-[#9A9EA6] leading-snug">
+              Short pauses (~0.25s between lines)
             </span>
           </label>
 
-          {/* Smart Sync Speed Constraints */}
-          <div className="pt-3 border-t border-[#1E2430] space-y-3">
-            <h3 className="text-xs font-semibold text-white">
-              Smart Sync V2 Speed Limits
+          {/* Speed Constraints */}
+          <div className="pt-3 border-t border-[#2C2F34] space-y-2.5">
+            <h3
+              className="text-xs font-semibold text-[#E8E9EB]"
+              title="Boundary: Full Coverage Midpoint · Target: 4.2s–5.6s"
+            >
+              Video speed limits
             </h3>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-[11px] text-[#94A3B8] mb-1">
-                  Max Video Speed
+                <label className="block text-[11px] text-[#9A9EA6] mb-1">
+                  Max speed
                 </label>
                 <select
                   value={project.maxVideoSpeed}
@@ -1020,7 +1037,7 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
                       maxVideoSpeed: Number(e.target.value),
                     })
                   }
-                  className="w-full px-2.5 py-1.5 bg-[#0B0E14] border border-[#242B3A] rounded text-xs font-mono-tabular text-white"
+                  className="studio-select w-full px-2.5 py-1.5 text-xs font-mono-tabular"
                 >
                   <option value={1.15}>1.15x</option>
                   <option value={1.25}>1.25x (Default)</option>
@@ -1030,8 +1047,8 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-[11px] text-[#94A3B8] mb-1">
-                  Max Video Slow
+                <label className="block text-[11px] text-[#9A9EA6] mb-1">
+                  Max slow
                 </label>
                 <select
                   value={project.maxVideoSlow}
@@ -1040,7 +1057,7 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
                       maxVideoSlow: Number(e.target.value),
                     })
                   }
-                  className="w-full px-2.5 py-1.5 bg-[#0B0E14] border border-[#242B3A] rounded text-xs font-mono-tabular text-white"
+                  className="studio-select w-full px-2.5 py-1.5 text-xs font-mono-tabular"
                 >
                   <option value={1.2}>1.20x</option>
                   <option value={1.35}>1.35x (Default)</option>
@@ -1048,45 +1065,45 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
                 </select>
               </div>
             </div>
-
-            <div className="text-[11px] text-[#94A3B8] space-y-1 pt-1">
-              <div>· Boundary: V2 Full Coverage Midpoint</div>
-              <div>· Atomic Target: 4.2s (Max 5.6s)</div>
-              <div>· Foreign-Script Sanitizer: Enabled</div>
-            </div>
           </div>
 
           {/* Story Context Quick Summary */}
-          <div className="pt-3 border-t border-[#1E2430] space-y-2">
+          <div className="pt-3 border-t border-[#2C2F34] space-y-2">
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-semibold text-white">
-                Story Context Memory
+              <h3 className="text-xs font-semibold text-[#E8E9EB]">
+                Story memory
               </h3>
-              <span className="text-[11px] font-mono-tabular text-[#94A3B8]">
-                {project.storyContext.characters.length} Cast
+              <span className="text-[11px] font-mono-tabular text-[#9A9EA6]">
+                {project.storyContext.characters.length} cast
               </span>
             </div>
             <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-              {project.storyContext.name_consistency.map((rule, i) => (
-                <div
-                  key={i}
-                  className="text-xs text-[#CBD5E1] font-myanmar bg-[#0B0E14] border border-[#1E2430] rounded px-2.5 py-1.5"
-                >
-                  {rule}
+              {project.storyContext.name_consistency.length === 0 ? (
+                <div className="text-xs text-[#6B7079] py-1">
+                  No character name rules yet.
                 </div>
-              ))}
+              ) : (
+                project.storyContext.name_consistency.map((rule, i) => (
+                  <div
+                    key={i}
+                    className="text-xs text-[#9A9EA6] font-myanmar bg-[#0F1012] border border-[#2C2F34] rounded-md px-2.5 py-1.5"
+                  >
+                    {rule}
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </div>
 
         {/* CENTER PANE (6 cols): Interactive Frame Preview Canvas + Scrubber + Segment/Log Console */}
         <div className="lg:col-span-6 space-y-4">
-          <div className="border border-[#1E2430] bg-[#11151E] rounded-xl p-4 space-y-4">
+          <div className="studio-panel p-4 space-y-3.5">
             {/* Canvas Top Header */}
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-2 font-mono-tabular text-[#94A3B8]">
-                <span className="text-white font-semibold">
-                  Output {project.overlays.outputRatio} ({canvasW}×{canvasH})
+              <div className="flex items-center gap-2 font-mono-tabular text-[#9A9EA6]">
+                <span className="text-[#E8E9EB] font-semibold">
+                  {project.overlays.outputRatio} ({canvasW}×{canvasH})
                 </span>
                 <span aria-hidden="true">·</span>
                 <span>Fill: {project.overlays.frameFill}</span>
@@ -1095,26 +1112,26 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
                 {project.overlays.mirrorVideo && (
                   <>
                     <span aria-hidden="true">·</span>
-                    <span className="text-[#60A5FA]">Mirrored ↔</span>
+                    <span className="text-[#E8833A]">Mirrored</span>
                   </>
                 )}
               </div>
 
-              <span className="text-[11px] text-[#94A3B8]">
+              <span className="text-[11px] text-[#6B7079]">
                 {drawBlurMode
-                  ? 'Click & drag on frame to draw watermark blur box'
-                  : 'Drag Title, Logo, or Episode text directly on canvas'}
+                  ? 'Drag on frame to draw blur box'
+                  : 'Drag overlays on canvas'}
               </span>
             </div>
 
             {/* Interactive Aspect-Ratio Stage */}
-            <div className="w-full bg-[#07090E] border border-[#1E2430] rounded-lg p-3 flex items-center justify-center min-h-[320px]">
+            <div className="w-full bg-[#0A0B0D] border border-[#2C2F34] rounded-md p-3 flex items-center justify-center min-h-[320px]">
               <div
                 ref={previewContainerRef}
                 onMouseDown={handleCanvasMouseDown}
                 onMouseMove={handleCanvasMouseMove}
                 onMouseUp={handleCanvasMouseUp}
-                className={`relative w-full ${aspectStyle} overflow-hidden rounded border border-[#2B3548] select-none ${
+                className={`relative w-full ${aspectStyle} overflow-hidden rounded border border-[#2C2F34] select-none ${
                   drawBlurMode ? 'cursor-crosshair' : 'cursor-default'
                 }`}
               >
@@ -1184,7 +1201,7 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
                 )}
 
                 {/* Scrim for readability */}
-                <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/40 pointer-events-none" />
+                <div className="absolute inset-0 bg-black/35 pointer-events-none" />
 
                 {/* 3. Interactive Watermark Blur Boxes */}
                 {project.overlays.blurBoxes.map((box) => {
@@ -1212,7 +1229,7 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
                       }}
                       className={`absolute rounded cursor-move flex items-center justify-center transition-colors ${
                         isSelected
-                          ? 'border-2 border-[#60A5FA] bg-black/35'
+                          ? 'border-2 border-[#E8833A] bg-black/35'
                           : 'border border-dashed border-white/45 bg-black/25 hover:border-white'
                       }`}
                       title="Drag to move Watermark Blur Box"
@@ -1234,11 +1251,11 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
                       height: `${tempBlurRect.h * 100}%`,
                       backdropFilter: 'blur(16px)',
                     }}
-                    className="absolute border-2 border-[#60A5FA] bg-[#3B82F6]/20 rounded pointer-events-none"
+                    className="absolute border-2 border-[#E8833A] bg-[#E8833A]/20 rounded pointer-events-none"
                   />
                 )}
 
-                {/* 4. Draggable Myanmar Title Overlay (Chromium/Burma020 style) */}
+                {/* 4. Draggable Myanmar Title Overlay */}
                 {project.overlays.titleText.trim() && (
                   <div
                     onMouseDown={(e) => {
@@ -1256,7 +1273,7 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
                       transform: 'translate(-50%, -50%)',
                       fontSize: `${Math.max(13, Math.round(project.overlays.titleSize * 0.38))}px`,
                     }}
-                    className="absolute px-3.5 py-1.5 rounded bg-black/80 border border-[#FBBF24]/50 text-[#FBBF24] font-myanmar font-bold shadow-md cursor-move whitespace-nowrap hover:border-[#FBBF24]"
+                    className="absolute px-3.5 py-1.5 rounded bg-black/80 border border-[#D9A23A]/50 text-[#D9A23A] font-myanmar font-bold shadow-md cursor-move whitespace-nowrap hover:border-[#D9A23A]"
                     title="Drag to reposition Myanmar Title"
                   >
                     {project.overlays.titleText}
@@ -1292,7 +1309,7 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
                         className="h-9 sm:h-11 w-auto object-contain drop-shadow pointer-events-none"
                       />
                     ) : (
-                      <div className="px-2.5 py-1 rounded bg-black/70 border border-white/25 text-white font-mono-tabular text-xs font-semibold tracking-wider whitespace-nowrap hover:border-[#60A5FA]">
+                      <div className="px-2.5 py-1 rounded bg-black/70 border border-white/25 text-white font-mono-tabular text-xs font-semibold tracking-wider whitespace-nowrap hover:border-[#E8833A]">
                         {project.overlays.logoTextOrUrl}
                       </div>
                     )}
@@ -1318,7 +1335,7 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
                       opacity: project.overlays.extraTextOpacity,
                       fontSize: `${Math.max(11, Math.round(project.overlays.extraTextSize * 0.42))}px`,
                     }}
-                    className="absolute px-3 py-1 rounded bg-[#1E293B]/90 border border-[#60A5FA]/50 text-white font-myanmar font-semibold cursor-move whitespace-nowrap hover:border-[#60A5FA]"
+                    className="absolute px-3 py-1 rounded bg-[#1F2125]/90 border border-[#E8833A]/50 text-[#E8E9EB] font-myanmar font-semibold cursor-move whitespace-nowrap hover:border-[#E8833A]"
                     title="Drag to reposition Extra Episode Text"
                   >
                     {project.overlays.extraText}
@@ -1338,10 +1355,10 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
               </div>
             </div>
 
-            {/* Preview Transport & Scrubber Bar (Ported from controller.py seek controls) */}
+            {/* Preview Transport & Scrubber Bar */}
             <div className="space-y-3 pt-1">
               <div className="flex items-center gap-3">
-                <span className="text-xs font-mono-tabular text-[#94A3B8] w-24 shrink-0">
+                <span className="text-xs font-mono-tabular text-[#9A9EA6] w-24 shrink-0">
                   {formatShortTime(currentUnit?.video_start || 0)} /{' '}
                   {formatShortTime(totalVideoDuration)}
                 </span>
@@ -1351,10 +1368,10 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
                   max={Math.max(0, project.units.length - 1)}
                   value={activeSegmentIdx}
                   onChange={(e) => setActiveSegmentIdx(Number(e.target.value))}
-                  className="w-full accent-[#3B82F6]"
+                  className="w-full accent-[#E8833A]"
                 />
-                <span className="text-xs font-mono-tabular text-[#60A5FA] w-28 text-right shrink-0">
-                  Unit {activeSegmentIdx + 1}/{project.units.length}
+                <span className="text-xs font-mono-tabular text-[#E8833A] w-24 text-right shrink-0">
+                  {activeSegmentIdx + 1}/{project.units.length}
                 </span>
               </div>
 
@@ -1364,25 +1381,25 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
                     onClick={() =>
                       setActiveSegmentIdx((prev) => Math.max(0, prev - 1))
                     }
-                    className="px-2.5 py-1.5 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] rounded text-xs text-white flex items-center gap-1 cursor-pointer"
+                    className="studio-btn-secondary px-2.5 py-1.5 text-xs flex items-center gap-1 cursor-pointer"
                   >
-                    <SkipBack className="w-3.5 h-3.5" />
-                    <span>Prev ID</span>
+                    <SkipBack className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    <span>Prev</span>
                   </button>
 
                   <button
                     onClick={() => setIsPlaying((p) => !p)}
-                    className="px-3.5 py-1.5 bg-[#3B82F6] hover:bg-[#2563EB] rounded text-xs font-medium text-white flex items-center gap-1.5 cursor-pointer"
+                    className="studio-btn-primary px-3.5 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer"
                   >
                     {isPlaying ? (
                       <>
-                        <Pause className="w-3.5 h-3.5" />
-                        <span>Pause Sync</span>
+                        <Pause className="w-3.5 h-3.5" strokeWidth={1.75} />
+                        <span>Pause</span>
                       </>
                     ) : (
                       <>
-                        <Play className="w-3.5 h-3.5" />
-                        <span>Play Preview</span>
+                        <Play className="w-3.5 h-3.5" strokeWidth={1.75} />
+                        <span>Play preview</span>
                       </>
                     )}
                   </button>
@@ -1393,10 +1410,10 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
                         Math.min(project.units.length - 1, prev + 1)
                       )
                     }
-                    className="px-2.5 py-1.5 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] rounded text-xs text-white flex items-center gap-1 cursor-pointer"
+                    className="studio-btn-secondary px-2.5 py-1.5 text-xs flex items-center gap-1 cursor-pointer"
                   >
-                    <span>Next ID</span>
-                    <SkipForward className="w-3.5 h-3.5" />
+                    <span>Next</span>
+                    <SkipForward className="w-3.5 h-3.5" strokeWidth={1.75} />
                   </button>
                 </div>
 
@@ -1404,13 +1421,13 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
                   <button
                     onClick={() => handleSynthesizeSegmentVoice(currentUnit)}
                     disabled={isSynthesizingSegmentId === currentUnit.id}
-                    className="px-3 py-1.5 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] rounded text-xs text-[#E7EAF0] flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    className="studio-btn-secondary px-3 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
-                    <Volume2 className="w-3.5 h-3.5 text-[#60A5FA]" />
+                    <Volume2 className="w-3.5 h-3.5 text-[#E8833A]" strokeWidth={1.75} />
                     <span>
                       {isSynthesizingSegmentId === currentUnit.id
-                        ? 'Synthesizing TTS...'
-                        : `Speak ID ${String(currentUnit.id).padStart(5, '0')} (TTS)`}
+                        ? 'Generating...'
+                        : `Speak #${String(currentUnit.id).padStart(5, '0')}`}
                     </span>
                   </button>
                 )}
@@ -1418,115 +1435,123 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
             </div>
           </div>
 
-          {/* Bottom Console: Switchable Atomic Segments Strip vs Run Logs */}
-          <div className="border border-[#1E2430] bg-[#11151E] rounded-xl overflow-hidden">
-            <div className="flex items-center justify-between px-4 py-2.5 border-b border-[#1E2430] bg-[#0D1118]">
-              <div className="flex items-center gap-2">
+          {/* Bottom Console: Switchable Segments Strip vs Run Logs */}
+          <div className="studio-panel overflow-hidden">
+            <div className="flex items-center justify-between px-4 py-2 border-b border-[#2C2F34] bg-[#1F2125]">
+              <div className="flex items-center gap-1">
                 <button
                   onClick={() => setActiveBottomTab('segments')}
                   className={`px-3 py-1 text-xs font-medium rounded transition-colors cursor-pointer ${
                     activeBottomTab === 'segments'
-                      ? 'bg-[#3B82F6] text-white'
-                      : 'text-[#94A3B8] hover:text-white'
+                      ? 'bg-[#E8833A] text-[#120E0B]'
+                      : 'text-[#9A9EA6] hover:text-[#E8E9EB]'
                   }`}
                 >
-                  Smart Sync Segments ({project.units.length})
+                  Timeline ({project.units.length})
                 </button>
                 <button
                   onClick={() => setActiveBottomTab('logs')}
                   className={`px-3 py-1 text-xs font-medium rounded transition-colors cursor-pointer ${
                     activeBottomTab === 'logs'
-                      ? 'bg-[#3B82F6] text-white'
-                      : 'text-[#94A3B8] hover:text-white'
+                      ? 'bg-[#E8833A] text-[#120E0B]'
+                      : 'text-[#9A9EA6] hover:text-[#E8E9EB]'
                   }`}
                 >
-                  Run Logs ({logs.length})
+                  Activity ({logs.length})
                 </button>
               </div>
 
-              <span className="text-[11px] font-mono-tabular text-[#94A3B8]">
-                30fps Cumulative Lock · Drift ≤ 0.5f
+              <span
+                className="text-[11px] font-mono-tabular text-[#6B7079]"
+                title="30fps Cumulative Lock · Drift ≤ 0.5 frame"
+              >
+                30fps sync
               </span>
             </div>
 
             {activeBottomTab === 'segments' ? (
-              <div className="max-h-72 overflow-y-auto divide-y divide-[#1A202C]">
-                {project.units.map((unit, idx) => {
-                  const isActive = idx === activeSegmentIdx;
-                  const winDur = Math.max(0.5, unit.video_end - unit.video_start);
-                  const isFitOk =
-                    unit.fitStatus
-                      ? unit.fitStatus === 'OK'
-                      : unit.ttsDuration <= winDur * 1.1;
-                  return (
-                    <div
-                      key={unit.id}
-                      onClick={() => setActiveSegmentIdx(idx)}
-                      className={`p-3 flex items-start justify-between gap-3 cursor-pointer transition-colors ${
-                        isActive ? 'bg-[#172033]' : 'hover:bg-[#151A26]'
-                      }`}
-                    >
-                      <div className="space-y-1 flex-1 min-w-0">
-                        <div className="flex flex-wrap items-center gap-2 text-xs font-mono-tabular text-[#94A3B8]">
-                          <span className="text-white font-semibold">
-                            ID {String(unit.id).padStart(5, '0')}
-                          </span>
-                          <span
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
-                              isFitOk
-                                ? 'bg-[#0F241B] text-[#4ADE80] border-[#16A34A]/50'
-                                : 'bg-[#3B1D24] text-[#FCA5A5] border-[#DC2626]/60'
-                            }`}
-                          >
-                            {isFitOk ? 'OK' : 'Long'}
-                          </span>
-                          <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[#131D30] text-[#93C5FD] border border-[#2B3B55]">
-                            {unit.speedFactor.toFixed(2)}x
-                          </span>
-                          {unit.ttsRatePercent && unit.ttsRatePercent > 0 ? (
-                            <span className="px-1.5 py-0.5 rounded text-[10px] bg-[#1E293B] text-[#FBBF24] border border-[#FBBF24]/30">
-                              +{unit.ttsRatePercent}% TTS
-                            </span>
-                          ) : null}
-                          <span aria-hidden="true">·</span>
-                          <span>
-                            {formatTimestampMs(unit.video_start)} →{' '}
-                            {formatTimestampMs(unit.video_end)}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span className="text-[#60A5FA]">
-                            Clip {winDur.toFixed(1)}s / TTS {unit.ttsDuration}s ·{' '}
-                            {unit.frameCount30fps}f
-                          </span>
-                        </div>
-                        <p className="text-xs sm:text-sm text-white font-myanmar">
-                          {unit.translation || unit.source_text}
-                        </p>
-                        <p className="text-xs text-[#64748B] truncate">
-                          {unit.source_text}
-                        </p>
-                      </div>
-
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleSynthesizeSegmentVoice(unit);
-                        }}
-                        disabled={isSynthesizingSegmentId === unit.id}
-                        className="px-2.5 py-1.5 bg-[#19202E] hover:bg-[#2563EB] text-xs text-white rounded border border-[#2B3548] shrink-0 cursor-pointer flex items-center gap-1"
-                        title="Synthesize Burmese TTS & Auto-Fit Duration"
+              <div className="max-h-72 overflow-y-auto divide-y divide-[#2C2F34]">
+                {project.units.length === 0 ? (
+                  <div className="px-4 py-8 text-center text-xs text-[#6B7079]">
+                    No timeline units loaded.
+                  </div>
+                ) : (
+                  project.units.map((unit, idx) => {
+                    const isActive = idx === activeSegmentIdx;
+                    const winDur = Math.max(0.5, unit.video_end - unit.video_start);
+                    const isFitOk =
+                      unit.fitStatus
+                        ? unit.fitStatus === 'OK'
+                        : unit.ttsDuration <= winDur * 1.1;
+                    return (
+                      <div
+                        key={unit.id}
+                        onClick={() => setActiveSegmentIdx(idx)}
+                        className={`p-3 flex items-start justify-between gap-3 cursor-pointer transition-colors ${
+                          isActive ? 'bg-[#1F2125] border-l-[2px] border-l-[#E8833A]' : 'hover:bg-[#1F2125]/60'
+                        }`}
                       >
-                        <Volume2 className="w-3.5 h-3.5" />
-                        {!isFitOk && (
-                          <span className="text-[10px] font-medium">Fit</span>
-                        )}
-                      </button>
-                    </div>
-                  );
-                })}
+                        <div className="space-y-1 flex-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2 text-xs font-mono-tabular text-[#9A9EA6]">
+                            <span className="text-[#E8E9EB] font-semibold">
+                              ID {String(unit.id).padStart(5, '0')}
+                            </span>
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-medium border ${
+                                isFitOk
+                                  ? 'bg-[#1F2125] text-[#3FB37F] border-[#3FB37F]/40'
+                                  : 'bg-[#1F2125] text-[#E5534B] border-[#E5534B]/40'
+                              }`}
+                            >
+                              {isFitOk ? 'OK' : 'Long'}
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-[#1F2125] text-[#E8833A] border border-[#2C2F34]">
+                              {unit.speedFactor.toFixed(2)}x
+                            </span>
+                            {unit.ttsRatePercent && unit.ttsRatePercent > 0 ? (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] bg-[#1F2125] text-[#D9A23A] border border-[#D9A23A]/40">
+                                +{unit.ttsRatePercent}% TTS
+                              </span>
+                            ) : null}
+                            <span aria-hidden="true">·</span>
+                            <span>
+                              {formatTimestampMs(unit.video_start)} →{' '}
+                              {formatTimestampMs(unit.video_end)}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-[#9A9EA6]">
+                              {winDur.toFixed(1)}s / {unit.ttsDuration}s
+                            </span>
+                          </div>
+                          <p className="text-xs sm:text-[13px] text-[#E8E9EB] font-myanmar">
+                            {unit.translation || unit.source_text}
+                          </p>
+                          <p className="text-xs text-[#6B7079] truncate">
+                            {unit.source_text}
+                          </p>
+                        </div>
+
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleSynthesizeSegmentVoice(unit);
+                          }}
+                          disabled={isSynthesizingSegmentId === unit.id}
+                          className="studio-btn-secondary px-2.5 py-1.5 text-xs shrink-0 cursor-pointer flex items-center gap-1"
+                          title="Generate Burmese voice & auto-fit duration"
+                        >
+                          <Volume2 className="w-3.5 h-3.5 text-[#E8833A]" strokeWidth={1.75} />
+                          {!isFitOk && (
+                            <span className="text-[10px] font-medium">Fit</span>
+                          )}
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
               </div>
             ) : (
-              <div className="p-3 bg-[#080A0E] font-mono-tabular text-xs text-[#CBD5E1] max-h-64 overflow-y-auto space-y-1.5">
+              <div className="p-3 bg-[#0F1012] font-mono-tabular text-xs text-[#9A9EA6] max-h-64 overflow-y-auto space-y-1.5">
                 {logs.map((line, i) => (
                   <div key={i} className="leading-relaxed">
                     {line}
@@ -1537,29 +1562,31 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
           </div>
         </div>
 
-        {/* RIGHT PANE (3 cols): Production Tools & Export (Ported from controller.py right pane) */}
-        <div className="lg:col-span-3 border border-[#1E2430] bg-[#11151E] rounded-xl p-4 space-y-5">
-          <div className="border-b border-[#1E2430] pb-3">
-            <h2 className="text-sm font-semibold text-white">Production Tools</h2>
-            <p className="text-xs text-[#94A3B8] mt-0.5">
-              Frame Ratio, Blur Boxes, Myanmar Title, Logo & Episode Splitter
+        {/* RIGHT PANE (3 cols): Production Tools & Export */}
+        <div className="lg:col-span-3 studio-panel p-4 space-y-4">
+          <div className="border-b border-[#2C2F34] pb-3">
+            <h2 className="text-[13px] font-semibold text-[#E8E9EB]">
+              Video & overlays
+            </h2>
+            <p className="text-xs text-[#9A9EA6] mt-0.5">
+              Aspect, watermark blur, title & export
             </p>
           </div>
 
-          {/* 1. Video Transform: Ratio, Fill, Zoom, Flip */}
+          {/* 1. Video Transform */}
           <div className="space-y-3">
-            <h3 className="text-xs font-semibold text-white">Video Frame & Ratio</h3>
+            <h3 className="text-xs font-semibold text-[#E8E9EB]">Frame & ratio</h3>
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-[11px] text-[#94A3B8] mb-1">
-                  Output Ratio
+                <label className="block text-[11px] text-[#9A9EA6] mb-1">
+                  Output ratio
                 </label>
                 <select
                   value={project.overlays.outputRatio}
                   onChange={(e) =>
                     updateOverlays({ outputRatio: e.target.value as OutputRatio })
                   }
-                  className="w-full px-2.5 py-1.5 bg-[#0B0E14] border border-[#242B3A] rounded text-xs text-white font-mono-tabular"
+                  className="studio-select w-full px-2.5 py-1.5 text-xs font-mono-tabular"
                 >
                   <option value="16:9">16:9 (1920×1080)</option>
                   <option value="9:16">9:16 (1080×1920)</option>
@@ -1569,15 +1596,15 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-[11px] text-[#94A3B8] mb-1">
-                  Frame Fill
+                <label className="block text-[11px] text-[#9A9EA6] mb-1">
+                  Frame fill
                 </label>
                 <select
                   value={project.overlays.frameFill}
                   onChange={(e) =>
                     updateOverlays({ frameFill: e.target.value as FrameFillMode })
                   }
-                  className="w-full px-2.5 py-1.5 bg-[#0B0E14] border border-[#242B3A] rounded text-xs text-white"
+                  className="studio-select w-full px-2.5 py-1.5 text-xs"
                 >
                   <option value="blur">Blur background</option>
                   <option value="black">Black bars</option>
@@ -1589,8 +1616,8 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
             {/* Zoom Slider */}
             <div className="space-y-1">
               <div className="flex items-center justify-between text-xs">
-                <span className="text-[#CBD5E1]">Zoom Factor</span>
-                <span className="font-mono-tabular text-[#60A5FA]">
+                <span className="text-[#9A9EA6]">Zoom factor</span>
+                <span className="font-mono-tabular text-[#E8833A]">
                   {project.overlays.zoomFactor.toFixed(2)}x
                 </span>
               </div>
@@ -1603,7 +1630,7 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
                 onChange={(e) =>
                   updateOverlays({ zoomFactor: Number(e.target.value) })
                 }
-                className="w-full accent-[#3B82F6]"
+                className="w-full accent-[#E8833A]"
               />
             </div>
 
@@ -1612,15 +1639,15 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
               onClick={() =>
                 updateOverlays({ mirrorVideo: !project.overlays.mirrorVideo })
               }
-              className={`w-full px-3 py-2 rounded-lg border text-xs font-medium flex items-center justify-between transition-colors cursor-pointer ${
+              className={`w-full px-3 py-1.5 rounded-md border text-xs font-medium flex items-center justify-between transition-colors cursor-pointer ${
                 project.overlays.mirrorVideo
-                  ? 'bg-[#17253B] border-[#3B82F6] text-white'
-                  : 'bg-[#0B0E14] border-[#242B3A] text-[#94A3B8]'
+                  ? 'bg-[#1F2125] border-[#E8833A] text-[#E8E9EB]'
+                  : 'bg-[#0F1012] border-[#2C2F34] text-[#9A9EA6]'
               }`}
             >
               <span className="flex items-center gap-2">
-                <FlipHorizontal className="w-3.5 h-3.5 text-[#60A5FA]" />
-                <span>Flip (mirror left ↔ right)</span>
+                <FlipHorizontal className="w-3.5 h-3.5 text-[#E8833A]" strokeWidth={1.75} />
+                <span>Flip horizontal</span>
               </span>
               <span className="font-mono-tabular">
                 {project.overlays.mirrorVideo ? 'ON' : 'OFF'}
@@ -1629,12 +1656,12 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
           </div>
 
           {/* 2. Blur Watermark Area */}
-          <div className="pt-3 border-t border-[#1E2430] space-y-2.5">
+          <div className="pt-3 border-t border-[#2C2F34] space-y-2.5">
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-semibold text-white">
-                Blur Watermark Area
+              <h3 className="text-xs font-semibold text-[#E8E9EB]">
+                Watermark blur
               </h3>
-              <span className="text-[11px] font-mono-tabular text-[#94A3B8]">
+              <span className="text-[11px] font-mono-tabular text-[#9A9EA6]">
                 {project.overlays.blurBoxes.length} box(es)
               </span>
             </div>
@@ -1642,42 +1669,42 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
             <div className="flex items-center gap-2">
               <button
                 onClick={() => setDrawBlurMode((prev) => !prev)}
-                className={`flex-1 px-2.5 py-1.5 rounded text-xs font-medium border transition-colors cursor-pointer ${
+                className={`flex-1 px-2.5 py-1.5 rounded-md text-xs font-medium border transition-colors cursor-pointer ${
                   drawBlurMode
-                    ? 'bg-[#3B82F6] border-[#3B82F6] text-white'
-                    : 'bg-[#19202E] border-[#2B3548] text-white hover:bg-[#232C3F]'
+                    ? 'bg-[#E8833A] border-[#E8833A] text-[#120E0B]'
+                    : 'bg-[#1F2125] border-[#2C2F34] text-[#E8E9EB] hover:bg-[#26292D]'
                 }`}
               >
-                {drawBlurMode ? 'Drawing on Canvas...' : '+ Draw Blur Box'}
+                {drawBlurMode ? 'Drawing on canvas...' : '+ Draw blur box'}
               </button>
 
               <button
                 onClick={handleDeleteSelectedBlur}
                 disabled={!selectedBlurId}
-                className="px-2.5 py-1.5 bg-[#19202E] hover:bg-[#3B1D24] disabled:opacity-40 border border-[#2B3548] rounded text-xs text-[#FCA5A5] cursor-pointer"
-                title="Delete Selected Blur Box"
+                className="studio-btn-secondary px-2.5 py-1.5 disabled:opacity-40 text-xs text-[#E5534B] cursor-pointer"
+                title="Delete selected blur box"
               >
-                <Trash2 className="w-3.5 h-3.5" />
+                <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
               </button>
             </div>
           </div>
 
           {/* 3. Myanmar Title Overlay */}
-          <div className="pt-3 border-t border-[#1E2430] space-y-2.5">
-            <h3 className="text-xs font-semibold text-white">
-              Myanmar Title Overlay
+          <div className="pt-3 border-t border-[#2C2F34] space-y-2">
+            <h3 className="text-xs font-semibold text-[#E8E9EB]">
+              Myanmar title overlay
             </h3>
             <input
               type="text"
               value={project.overlays.titleText}
               onChange={(e) => updateOverlays({ titleText: e.target.value })}
               placeholder="မြန်မာခေါင်းစဉ် ရေးပါ..."
-              className="w-full px-3 py-1.5 bg-[#0B0E14] border border-[#242B3A] rounded text-xs text-white font-myanmar focus:outline-none focus:border-[#3B82F6]"
+              className="studio-input w-full px-3 py-1.5 text-xs font-myanmar"
             />
             <div className="space-y-1">
               <div className="flex items-center justify-between text-xs">
-                <span className="text-[#94A3B8]">Title Size</span>
-                <span className="font-mono-tabular text-white">
+                <span className="text-[#9A9EA6]">Title size</span>
+                <span className="font-mono-tabular text-[#E8E9EB]">
                   {project.overlays.titleSize}px
                 </span>
               </div>
@@ -1689,18 +1716,18 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
                 onChange={(e) =>
                   updateOverlays({ titleSize: Number(e.target.value) })
                 }
-                className="w-full accent-[#3B82F6]"
+                className="w-full accent-[#E8833A]"
               />
             </div>
           </div>
 
-          {/* 4. Channel Logo & Extra Episode Text (with Burmese numerals mm_number) */}
-          <div className="pt-3 border-t border-[#1E2430] space-y-2.5">
+          {/* 4. Episode Badge Text */}
+          <div className="pt-3 border-t border-[#2C2F34] space-y-2">
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-semibold text-white">
-                Extra Text & Episode Splitter
+              <h3 className="text-xs font-semibold text-[#E8E9EB]">
+                Episode label
               </h3>
-              <span className="text-[11px] font-myanmar text-[#60A5FA]">
+              <span className="text-[11px] font-myanmar text-[#E8833A]">
                 အပိုင်း ({mmNumber(project.overlays.currentEpisodeIndex)})
               </span>
             </div>
@@ -1710,7 +1737,7 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
               value={project.overlays.extraText}
               onChange={(e) => updateOverlays({ extraText: e.target.value })}
               placeholder="အပိုင်း (၁)"
-              className="w-full px-3 py-1.5 bg-[#0B0E14] border border-[#242B3A] rounded text-xs text-white font-myanmar"
+              className="studio-input w-full px-3 py-1.5 text-xs font-myanmar"
             />
 
             <div className="flex flex-wrap items-center gap-1.5">
@@ -1723,59 +1750,59 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
                       extraText: `အပိုင်း (${mmNumber(epNum)})`,
                     })
                   }
-                  className="px-2 py-1 bg-[#0B0E14] hover:bg-[#1E293B] border border-[#242B3A] rounded text-[11px] font-myanmar text-[#CBD5E1] cursor-pointer"
+                  className="px-2 py-1 bg-[#0F1012] hover:bg-[#1F2125] border border-[#2C2F34] rounded text-[11px] font-myanmar text-[#9A9EA6] hover:text-[#E8E9EB] cursor-pointer"
                 >
                   အပိုင်း ({mmNumber(epNum)})
                 </button>
               ))}
               <button
                 onClick={() => updateOverlays({ extraText: 'ဇာတ်သိမ်းပိုင်း' })}
-                className="px-2 py-1 bg-[#0B0E14] hover:bg-[#1E293B] border border-[#242B3A] rounded text-[11px] font-myanmar text-[#CBD5E1] cursor-pointer"
+                className="px-2 py-1 bg-[#0F1012] hover:bg-[#1F2125] border border-[#2C2F34] rounded text-[11px] font-myanmar text-[#9A9EA6] hover:text-[#E8E9EB] cursor-pointer"
               >
                 ဇာတ်သိမ်းပိုင်း
               </button>
             </div>
           </div>
 
-          {/* 5. Final Project Video Download & Export Production Artifacts */}
-          <div className="pt-3 border-t border-[#1E2430] space-y-2">
-            <h3 className="text-xs font-semibold text-white">
-              Final Video & Job Export
+          {/* 5. Export Actions */}
+          <div className="pt-3 border-t border-[#2C2F34] space-y-2">
+            <h3 className="text-xs font-semibold text-[#E8E9EB]">
+              Export & render
             </h3>
             <button
               onClick={() => setVideoModalState({ isOpen: true, mode: 'export' })}
-              className="w-full px-3 py-2.5 bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-semibold rounded-lg flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              className="studio-btn-primary w-full px-3 py-2 text-xs flex items-center justify-center gap-2 cursor-pointer"
             >
-              <Download className="w-3.5 h-3.5" />
-              <span>Render & Download Final Video</span>
+              <Download className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <span>Render & download MP4</span>
             </button>
 
             <button
               onClick={() => setVideoModalState({ isOpen: true, mode: 'veo' })}
-              className="w-full px-3 py-2 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] text-[#E7EAF0] text-xs font-medium rounded-lg flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              className="studio-btn-secondary w-full px-3 py-2 text-xs flex items-center justify-center gap-2 cursor-pointer"
             >
-              <Video className="w-3.5 h-3.5 text-[#60A5FA]" />
-              <span>Generate Video from Text (Veo 3)</span>
+              <Video className="w-3.5 h-3.5 text-[#E8833A]" strokeWidth={1.75} />
+              <span>Generate clip (Veo 3)</span>
             </button>
 
             <button
               onClick={handleExportSmartSyncPlan}
-              className="w-full px-3 py-2 bg-[#3B82F6] hover:bg-[#2563EB] text-white text-xs font-medium rounded-lg flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              className="studio-btn-secondary w-full px-3 py-2 text-xs flex items-center justify-center gap-2 cursor-pointer"
             >
-              <Download className="w-3.5 h-3.5" />
-              <span>Export smart_sync_plan.json</span>
+              <Download className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <span>Export sync JSON</span>
             </button>
 
             <div className="grid grid-cols-2 gap-2">
               <button
                 onClick={() => handleExportSrt('mm_only')}
-                className="px-2.5 py-1.5 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] text-white text-xs rounded-lg transition-colors cursor-pointer"
+                className="studio-btn-secondary px-2.5 py-1.5 text-xs cursor-pointer"
               >
                 Myanmar .SRT
               </button>
               <button
                 onClick={() => handleExportSrt('bilingual')}
-                className="px-2.5 py-1.5 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] text-white text-xs rounded-lg transition-colors cursor-pointer"
+                className="studio-btn-secondary px-2.5 py-1.5 text-xs cursor-pointer"
               >
                 Bilingual .SRT
               </button>
@@ -1801,7 +1828,7 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
             setCustomVideoObjectUrl(objUrl);
           }
           appendLog(
-            `🎬 Attached source MP4 for render: ${file.name} (${(file.size / 1048576).toFixed(1)} MB)`
+            `Attached source MP4 for render: ${file.name} (${(file.size / 1048576).toFixed(1)} MB)`
           );
         }}
         onClose={() =>
@@ -1811,7 +1838,7 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
         onAttachGeneratedVeoVideo={(videoUrl, promptUsed) => {
           setCustomVideoObjectUrl(videoUrl);
           appendLog(
-            `🎬 Attached Veo 3 generated video stream to Studio Canvas (Prompt: "${promptUsed.slice(0, 60)}...")`
+            `Attached Veo 3 clip to studio canvas ("${promptUsed.slice(0, 60)}...")`
           );
         }}
       />

@@ -1,13 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import {
   Search,
-  Sparkles,
+  Film,
   Volume2,
   ShieldAlert,
-  CheckCircle2,
-  Download,
   Plus,
-  Wand2,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { MovieRecapProject } from '../data/recapCatalog';
 import {
@@ -329,61 +327,63 @@ export const SyncWorkbenchView: React.FC<SyncWorkbenchViewProps> = ({
   return (
     <div className="max-w-[1440px] mx-auto px-3 sm:px-6 py-6 sm:py-8 space-y-6">
       {/* Header & Batch Actions */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-[#1E2430] pb-6">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-[#2C2F34] pb-5">
         <div>
-          <div className="text-xs text-[#94A3B8] font-mono-tabular">
-            Per-ID Timestamp Translation & 30fps Smart Sync Table · {project.englishTitle}
+          <div className="text-xs text-[#9A9EA6] font-mono-tabular">
+            Sync table · {project.englishTitle}
           </div>
-          <h1 className="text-2xl font-bold text-white font-myanmar mt-1">
-            {project.myanmarTitle} — Sync Workbench
+          <h1 className="text-xl font-semibold text-[#E8E9EB] font-myanmar mt-0.5">
+            {project.myanmarTitle} · Sync workbench
           </h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={handleRetranslateBatch}
             disabled={isTranslatingAll}
-            className="px-4 py-2 bg-[#3B82F6] hover:bg-[#2563EB] disabled:opacity-50 text-white text-xs font-medium rounded-lg flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            className="studio-btn-primary px-3.5 py-2 text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
           >
-            <Wand2 className="w-3.5 h-3.5" />
+            <SlidersHorizontal className="w-3.5 h-3.5" strokeWidth={1.75} />
             <span>
               {isTranslatingAll
-                ? 'Translating Batch...'
-                : 'Gemini Re-Translate All IDs'}
+                ? 'Translating batch...'
+                : 'Re-translate all lines'}
             </span>
           </button>
 
           <button
             onClick={handleRunGeminiAudit}
             disabled={isAuditing}
-            className="px-4 py-2 bg-[#19202E] hover:bg-[#232C3F] disabled:opacity-50 border border-[#2B3548] text-white text-xs font-medium rounded-lg flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            className="studio-btn-secondary px-3.5 py-2 text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+            title="Run Gemini per-ID alignment audit across all units"
           >
-            <Sparkles className="w-3.5 h-3.5 text-[#60A5FA]" />
+            <Film className="w-3.5 h-3.5 text-[#E8833A]" strokeWidth={1.75} />
             <span>
-              {isAuditing ? 'Auditing Alignment...' : 'Run Per-ID Alignment Audit'}
+              {isAuditing ? 'Auditing alignment...' : 'Audit alignment'}
             </span>
           </button>
 
           <button
             onClick={handleCleanAllForeignCharacters}
-            className="px-3.5 py-2 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] text-[#E7EAF0] text-xs font-medium rounded-lg flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            className="studio-btn-secondary px-3.5 py-2 text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            title="Scan and remove stray non-Myanmar/non-Latin characters"
           >
-            <ShieldAlert className="w-3.5 h-3.5 text-[#FBBF24]" />
-            <span>Verify Foreign-Script Guard</span>
+            <ShieldAlert className="w-3.5 h-3.5 text-[#D9A23A]" strokeWidth={1.75} />
+            <span>Clean stray script</span>
           </button>
 
           <button
             onClick={handleAddSegmentRow}
-            className="px-3.5 py-2 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] text-white text-xs font-medium rounded-lg flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            className="studio-btn-secondary px-3.5 py-2 text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add Sync Unit</span>
+            <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <span>Add line</span>
           </button>
         </div>
       </div>
 
       {bannerMessage && (
-        <div className="border border-[#2B3548] bg-[#131926] rounded-lg px-4 py-3 text-xs text-[#E7EAF0] flex flex-wrap items-center justify-between gap-2">
+        <div className="studio-panel border-l-[3px] border-l-[#E8833A] px-4 py-3 text-xs text-[#E8E9EB] flex flex-wrap items-center justify-between gap-2">
           <div className="space-y-1">
             <div>{bannerMessage}</div>
             {bannerRateLimitUrl && (
@@ -391,9 +391,9 @@ export const SyncWorkbenchView: React.FC<SyncWorkbenchViewProps> = ({
                 href={bannerRateLimitUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-block font-semibold text-[#93C5FD] hover:text-white underline"
+                className="inline-block font-medium text-[#E8833A] hover:text-[#F0954F] underline"
               >
-                Check Gemini Free Tier Quota &amp; Limits: {bannerRateLimitUrl} ↗
+                Check free tier quota limits
               </a>
             )}
           </div>
@@ -402,7 +402,7 @@ export const SyncWorkbenchView: React.FC<SyncWorkbenchViewProps> = ({
               setBannerMessage(null);
               setBannerRateLimitUrl(null);
             }}
-            className="text-[#94A3B8] hover:text-white ml-4 cursor-pointer"
+            className="studio-btn-ghost px-2.5 py-1 text-xs cursor-pointer"
           >
             Dismiss
           </button>
@@ -412,31 +412,31 @@ export const SyncWorkbenchView: React.FC<SyncWorkbenchViewProps> = ({
       {/* Search & Filter Strip */}
       <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
         <div className="relative flex-1 min-w-[200px] max-w-md">
-          <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-[#6B7079] absolute left-3 top-1/2 -translate-y-1/2" strokeWidth={1.75} />
           <input
             type="text"
             value={filterText}
             onChange={(e) => setFilterText(e.target.value)}
             placeholder="Filter by ID, English source, or မြန်မာစာ..."
-            className="w-full pl-9 pr-4 py-2 bg-[#11151E] border border-[#1E2430] rounded-lg text-xs text-white font-myanmar focus:outline-none focus:border-[#3B82F6]"
+            className="studio-input w-full pl-9 pr-4 py-2 text-xs font-myanmar"
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-1 p-1 bg-[#11151E] border border-[#1E2430] rounded-lg max-w-full overflow-x-auto">
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-[#17181B] border border-[#2C2F34] rounded-md max-w-full overflow-x-auto">
           {(
             [
-              { id: 'ALL', label: `All Units (${project.units.length})` },
-              { id: 'VERIFIED', label: 'Audit Verified' },
-              { id: 'FOREIGN', label: 'Foreign Script Alerts' },
+              { id: 'ALL', label: `All (${project.units.length})` },
+              { id: 'VERIFIED', label: 'Verified' },
+              { id: 'FOREIGN', label: 'Script alerts' },
             ] as const
           ).map((tab) => (
             <button
               key={tab.id}
               onClick={() => setStatusFilter(tab.id)}
-              className={`px-3 py-1.5 text-xs font-medium rounded transition-colors cursor-pointer ${
+              className={`px-3 py-1 text-xs font-medium rounded transition-colors cursor-pointer ${
                 statusFilter === tab.id
-                  ? 'bg-[#3B82F6] text-white'
-                  : 'text-[#94A3B8] hover:text-white'
+                  ? 'bg-[#E8833A] text-[#120E0B]'
+                  : 'text-[#9A9EA6] hover:text-[#E8E9EB]'
               }`}
             >
               {tab.label}
@@ -446,142 +446,163 @@ export const SyncWorkbenchView: React.FC<SyncWorkbenchViewProps> = ({
       </div>
 
       {/* High-Density Tabular Workbench */}
-      <div className="border border-[#1E2430] bg-[#11151E] rounded-xl overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-[#1E2430] bg-[#0D1118] text-[11px] font-mono-tabular text-[#94A3B8]">
-                <th className="py-3 px-4 w-20">ID</th>
-                <th className="py-3 px-4 w-44">V2 Video Window</th>
-                <th className="py-3 px-4 w-[32%]">English Narrator Source</th>
-                <th className="py-3 px-4 w-[36%]">
-                  Spoken Burmese Narrator (Editable)
-                </th>
-                <th className="py-3 px-4 text-right w-32">Smart Sync</th>
-                <th className="py-3 px-4 text-right w-28">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#1A202C] text-xs">
-              {filteredUnits.map((unit) => {
-                const foreignChars = findForeignScriptChars(unit.translation);
-                const windowDur = (unit.video_end - unit.video_start).toFixed(2);
-                return (
-                  <tr
-                    key={unit.id}
-                    className="hover:bg-[#151B26] transition-colors align-top"
-                  >
-                    <td className="py-3.5 px-4 font-mono-tabular">
-                      <button
-                        onClick={() => onOpenInStudio(unit.id)}
-                        className="text-white font-semibold hover:text-[#60A5FA] cursor-pointer"
-                        title="Open this unit in Studio Canvas"
-                      >
-                        {String(unit.id).padStart(5, '0')}
-                      </button>
-                      <div className="text-[11px] text-[#64748B] mt-1">
-                        {unit.auditStatus === 'REPAIRED' ? (
-                          <span className="text-[#FBBF24]">Repaired</span>
-                        ) : (
-                          <span className="text-[#16A34A]">Verified</span>
-                        )}
-                      </div>
-                    </td>
-
-                    <td className="py-3.5 px-4 font-mono-tabular text-[#CBD5E1]">
-                      <div>{formatTimestampMs(unit.video_start)}</div>
-                      <div className="text-[#64748B]">
-                        → {formatTimestampMs(unit.video_end)}
-                      </div>
-                      <div className="text-[11px] text-[#60A5FA] mt-1">
-                        Win: {windowDur}s · TTS: {unit.ttsDuration}s
-                      </div>
-                    </td>
-
-                    <td className="py-3.5 px-4 text-[#CBD5E1] leading-relaxed">
-                      {unit.source_text}
-                    </td>
-
-                    <td className="py-3.5 px-4 space-y-1.5">
-                      <textarea
-                        rows={2}
-                        value={unit.translation}
-                        onChange={(e) =>
-                          handleUpdateUnitTranslation(unit.id, e.target.value)
-                        }
-                        className="w-full px-3 py-2 bg-[#0B0E14] border border-[#242B3A] rounded text-xs sm:text-sm text-white font-myanmar focus:outline-none focus:border-[#3B82F6]"
-                      />
-                      {foreignChars.length > 0 && (
-                        <div className="text-[11px] text-[#F87171] flex items-center gap-1">
-                          <ShieldAlert className="w-3.5 h-3.5" />
-                          <span>
-                            Foreign script detected: {foreignChars.join(' ')}
-                          </span>
-                        </div>
-                      )}
-                      {unit.auditNote && (
-                        <div className="text-[11px] text-[#64748B]">
-                          {unit.auditNote}
-                        </div>
-                      )}
-                    </td>
-
-                    <td className="py-3.5 px-4 text-right font-mono-tabular">
-                      {(() => {
-                        const winNum = Math.max(0.5, unit.video_end - unit.video_start);
-                        const isFitOk =
-                          unit.fitStatus
-                            ? unit.fitStatus === 'OK'
-                            : unit.ttsDuration <= winNum * 1.1;
-                        return (
-                          <div className="flex flex-col items-end gap-1">
-                            <div className="flex items-center gap-1.5">
-                              <span
-                                className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
-                                  isFitOk
-                                    ? 'bg-[#0F241B] text-[#4ADE80] border-[#16A34A]/50'
-                                    : 'bg-[#3B1D24] text-[#FCA5A5] border-[#DC2626]/60'
-                                }`}
-                              >
-                                {isFitOk ? 'OK' : 'Long'}
-                              </span>
-                              <span className="text-white font-semibold">
-                                {unit.speedFactor.toFixed(2)}x
-                              </span>
-                            </div>
-                            {unit.ttsRatePercent && unit.ttsRatePercent > 0 ? (
-                              <span className="text-[10px] text-[#FBBF24]">
-                                +{unit.ttsRatePercent}% TTS rate
-                              </span>
-                            ) : null}
-                            <div className="text-[11px] text-[#94A3B8]">
-                              {unit.frameCount30fps} frames
-                            </div>
-                            <div className="text-[10px] text-[#64748B]">
-                              {unit.syncAction}
-                            </div>
-                          </div>
-                        );
-                      })()}
-                    </td>
-
-                    <td className="py-3.5 px-4 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
+      <div className="studio-panel overflow-hidden">
+        {filteredUnits.length === 0 ? (
+          <div className="px-6 py-12 flex flex-col items-center justify-center text-center gap-2.5">
+            <Search className="w-5 h-5 text-[#6B7079]" strokeWidth={1.75} />
+            <p className="text-xs text-[#9A9EA6]">
+              No timeline lines match your current search or filter.
+            </p>
+            {(filterText || statusFilter !== 'ALL') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFilterText('');
+                  setStatusFilter('ALL');
+                }}
+                className="studio-btn-secondary px-3 py-1.5 text-xs cursor-pointer"
+              >
+                Reset filter
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-[#2C2F34] bg-[#1F2125] text-[11px] font-mono-tabular text-[#9A9EA6]">
+                  <th className="py-2.5 px-4 w-20 font-medium">ID</th>
+                  <th className="py-2.5 px-4 w-44 font-medium">Time window</th>
+                  <th className="py-2.5 px-4 w-[32%] font-medium">English source</th>
+                  <th className="py-2.5 px-4 w-[36%] font-medium">
+                    Burmese narration
+                  </th>
+                  <th className="py-2.5 px-4 text-right w-32 font-medium">Timing</th>
+                  <th className="py-2.5 px-4 text-right w-24 font-medium">Voice</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#2C2F34] text-xs">
+                {filteredUnits.map((unit) => {
+                  const foreignChars = findForeignScriptChars(unit.translation);
+                  const windowDur = (unit.video_end - unit.video_start).toFixed(2);
+                  return (
+                    <tr
+                      key={unit.id}
+                      className="hover:bg-[#1F2125]/60 transition-colors align-top"
+                    >
+                      <td className="py-3 px-4 font-mono-tabular">
                         <button
-                          onClick={() => handleSynthesizeRow(unit)}
-                          disabled={synthesizingId === unit.id}
-                          className="px-2.5 py-1.5 bg-[#19202E] hover:bg-[#3B82F6] text-white rounded border border-[#2B3548] transition-colors cursor-pointer disabled:opacity-40"
-                          title="Synthesize & Play Burmese TTS"
+                          onClick={() => onOpenInStudio(unit.id)}
+                          className="text-[#E8E9EB] font-semibold hover:text-[#E8833A] cursor-pointer"
+                          title="Open this line in Studio Canvas"
                         >
-                          <Volume2 className="w-3.5 h-3.5" />
+                          {String(unit.id).padStart(5, '0')}
                         </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                        <div className="text-[11px] text-[#6B7079] mt-1">
+                          {unit.auditStatus === 'REPAIRED' ? (
+                            <span className="text-[#D9A23A]">Repaired</span>
+                          ) : (
+                            <span className="text-[#3FB37F]">Verified</span>
+                          )}
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-4 font-mono-tabular text-[#9A9EA6]">
+                        <div>{formatTimestampMs(unit.video_start)}</div>
+                        <div className="text-[#6B7079]">
+                          → {formatTimestampMs(unit.video_end)}
+                        </div>
+                        <div className="text-[11px] text-[#E8833A] mt-1">
+                          Clip {windowDur}s · Voice {unit.ttsDuration}s
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-4 text-[#9A9EA6] leading-relaxed">
+                        {unit.source_text}
+                      </td>
+
+                      <td className="py-3 px-4 space-y-1.5">
+                        <textarea
+                          rows={2}
+                          value={unit.translation}
+                          onChange={(e) =>
+                            handleUpdateUnitTranslation(unit.id, e.target.value)
+                          }
+                          className="studio-input w-full px-3 py-2 text-xs sm:text-[13px] font-myanmar"
+                        />
+                        {foreignChars.length > 0 && (
+                          <div className="text-[11px] text-[#E5534B] flex items-center gap-1">
+                            <ShieldAlert className="w-3.5 h-3.5" strokeWidth={1.75} />
+                            <span>
+                              Non-Myanmar script: {foreignChars.join(' ')}
+                            </span>
+                          </div>
+                        )}
+                        {unit.auditNote && (
+                          <div className="text-[11px] text-[#6B7079]">
+                            {unit.auditNote}
+                          </div>
+                        )}
+                      </td>
+
+                      <td className="py-3 px-4 text-right font-mono-tabular">
+                        {(() => {
+                          const winNum = Math.max(0.5, unit.video_end - unit.video_start);
+                          const isFitOk =
+                            unit.fitStatus
+                              ? unit.fitStatus === 'OK'
+                              : unit.ttsDuration <= winNum * 1.1;
+                          return (
+                            <div className="flex flex-col items-end gap-1">
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[10px] font-medium border ${
+                                    isFitOk
+                                      ? 'bg-[#1F2125] text-[#3FB37F] border-[#3FB37F]/40'
+                                      : 'bg-[#1F2125] text-[#E5534B] border-[#E5534B]/40'
+                                  }`}
+                                >
+                                  {isFitOk ? 'OK' : 'Long'}
+                                </span>
+                                <span className="text-[#E8E9EB] font-semibold">
+                                  {unit.speedFactor.toFixed(2)}x
+                                </span>
+                              </div>
+                              {unit.ttsRatePercent && unit.ttsRatePercent > 0 ? (
+                                <span className="text-[10px] text-[#D9A23A]">
+                                  +{unit.ttsRatePercent}% voice speed
+                                </span>
+                              ) : null}
+                              <div
+                                className="text-[11px] text-[#9A9EA6]"
+                                title={`Sync mode: ${unit.syncAction}`}
+                              >
+                                {unit.frameCount30fps}f
+                              </div>
+                            </div>
+                          );
+                        })()}
+                      </td>
+
+                      <td className="py-3 px-4 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            onClick={() => handleSynthesizeRow(unit)}
+                            disabled={synthesizingId === unit.id}
+                            className="px-2.5 py-1.5 bg-[#1F2125] hover:bg-[#E8833A] text-[#E8E9EB] hover:text-[#120E0B] rounded-md border border-[#2C2F34] transition-colors cursor-pointer disabled:opacity-40"
+                            title="Generate & play Burmese voice"
+                          >
+                            <Volume2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );

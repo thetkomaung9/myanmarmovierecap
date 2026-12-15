@@ -98,78 +98,9 @@ export const ExportResultPanel: React.FC<ExportResultPanelProps> = ({
   };
 
   return (
-    <div className="border border-[#16A34A]/50 bg-[#0B0E14] rounded-xl p-4 space-y-3">
-      {/* Header Row: Status, Metadata, Download Actions */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex items-center gap-2 text-xs text-[#4ADE80] font-semibold font-myanmar">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span className="truncate">
-              {title || 'Render Ready · ပြန်ကြည့်ရန်နှင့် ဒေါင်းလုဒ်လုပ်ရန် အသင့်ဖြစ်ပါပြီ'}
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] font-mono-tabular text-[#94A3B8]">
-            <span className="text-white truncate max-w-[260px]" title={fileName}>
-              {fileName}
-            </span>
-            {fileSizeBytes > 0 && (
-              <span>{formatBytesReadable(fileSizeBytes)}</span>
-            )}
-            {realDuration > 0 && (
-              <span className="text-[#60A5FA]">
-                {formatShortTime(realDuration)}
-              </span>
-            )}
-            {realWidth > 0 && realHeight > 0 && (
-              <span className="text-[#CBD5E1]">
-                {realWidth}×{realHeight}
-              </span>
-            )}
-            {mimeType && (
-              <span className="text-[#64748B]">{mimeType.split(';')[0]}</span>
-            )}
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {extraActions}
-
-          {hasSrt && (
-            <button
-              type="button"
-              onClick={handleDownloadSrt}
-              className="px-3 py-1.5 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] text-[#E7EAF0] text-xs font-medium rounded-lg flex items-center gap-1.5 cursor-pointer font-myanmar"
-            >
-              <FileText className="w-3.5 h-3.5 text-[#60A5FA]" />
-              <span>Download SRT · စာတန်းထိုး</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={handleDownloadVideo}
-            className="px-3.5 py-1.5 bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 cursor-pointer font-myanmar"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Download MP4 · ဒေါင်းလုဒ်</span>
-          </button>
-
-          {onDismiss && (
-            <button
-              type="button"
-              onClick={onDismiss}
-              aria-label="Close preview"
-              className="p-1.5 text-[#64748B] hover:text-white rounded-lg hover:bg-[#19202E] cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-      </div>
-
+    <div className="studio-panel overflow-hidden">
       {/* Inline HTML5 Video Player (replay, seek, fullscreen) */}
-      <div className="rounded-lg overflow-hidden border border-[#1E2430] bg-black">
+      <div className="bg-black border-b border-[#2C2F34]">
         <video
           controls
           playsInline
@@ -186,18 +117,86 @@ export const ExportResultPanel: React.FC<ExportResultPanelProps> = ({
           }}
           className="w-full max-h-72 bg-black"
         />
+      </div>
 
-        <div className="px-3 py-1.5 bg-[#0D1118] border-t border-[#181E2B] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#94A3B8]">
-          <span className="flex items-center gap-1.5 font-myanmar">
-            <Film className="w-3 h-3 text-[#60A5FA] shrink-0" />
-            <span>
-              Saved in browser · ပြန်ဖွင့်ကြည့်ခြင်း / ရှေ့နောက်ကျော်ကြည့်ခြင်း / Fullscreen ပြုလုပ်နိုင်ပါသည်
+      {/* Single Crisp File Info Row + Primary / Secondary Download Actions */}
+      <div className="px-3.5 py-2.5 bg-[#17181B] flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-1 space-y-0.5">
+          {title && (
+            <div className="flex items-center gap-1.5 text-xs font-medium text-[#E8E9EB] font-myanmar truncate">
+              <CheckCircle2 className="w-3.5 h-3.5 text-[#3FB37F] shrink-0" strokeWidth={1.75} />
+              <span className="truncate">{title}</span>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-mono-tabular text-[#9A9EA6]">
+            <span className="text-[#E8E9EB] truncate max-w-[260px]" title={fileName}>
+              {fileName}
             </span>
-          </span>
-          <span className="font-mono-tabular text-[#CBD5E1]">
-            {realDuration > 0 ? formatShortTime(realDuration) : '—'}
-            {realWidth > 0 && realHeight > 0 ? ` · ${realWidth}×${realHeight}` : ''}
-          </span>
+            {fileSizeBytes > 0 && (
+              <>
+                <span className="text-[#6B7079]">·</span>
+                <span>{formatBytesReadable(fileSizeBytes)}</span>
+              </>
+            )}
+            {realDuration > 0 && (
+              <>
+                <span className="text-[#6B7079]">·</span>
+                <span>{formatShortTime(realDuration)}</span>
+              </>
+            )}
+            {realWidth > 0 && realHeight > 0 && (
+              <>
+                <span className="text-[#6B7079]">·</span>
+                <span>
+                  {realWidth}×{realHeight}
+                </span>
+              </>
+            )}
+            {mimeType && (
+              <>
+                <span className="text-[#6B7079]">·</span>
+                <span className="text-[#6B7079]">{mimeType.split(';')[0]}</span>
+              </>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {extraActions}
+
+          {hasSrt && (
+            <button
+              type="button"
+              onClick={handleDownloadSrt}
+              title="Download Myanmar subtitles (.srt)"
+              className="studio-btn-secondary px-3 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer"
+            >
+              <FileText className="w-3.5 h-3.5 text-[#9A9EA6]" strokeWidth={1.75} />
+              <span>Download SRT</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleDownloadVideo}
+            title="Download rendered video (ဒေါင်းလုဒ်လုပ်ရန်)"
+            className="studio-btn-primary px-3 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <span>Download MP4</span>
+          </button>
+
+          {onDismiss && (
+            <button
+              type="button"
+              onClick={onDismiss}
+              aria-label="Close preview"
+              className="p-1.5 text-[#6B7079] hover:text-[#E8E9EB] rounded-[6px] hover:bg-[#26292D] cursor-pointer"
+            >
+              <X className="w-4 h-4" strokeWidth={1.75} />
+            </button>
+          )}
         </div>
       </div>
     </div>

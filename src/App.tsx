@@ -13,6 +13,7 @@ import { ProductionStudioView } from './components/ProductionStudioView';
 import { SyncWorkbenchView } from './components/SyncWorkbenchView';
 import { StoryMemoryView } from './components/StoryMemoryView';
 import { StoryStudioView } from './components/StoryStudioView';
+import { ExportAnalyticsPanel } from './components/ExportAnalyticsPanel';
 import {
   JobInputTab,
   JobMode,
@@ -31,7 +32,10 @@ import {
   recalculateSmartSyncUnits,
 } from './utils/smartSyncEngine';
 import {
+  EXPORT_HISTORY_EVENT,
   ExportFormatType,
+  ExportHistoryEntry,
+  getExportHistoryForProject,
   recordProjectExport,
 } from './utils/exportHistoryStore';
 import {
@@ -47,25 +51,86 @@ import {
   saveUserProjectsToLocal,
 } from './utils/projectStorage';
 import {
+  AudioLines,
+  BookMarked,
+  BookOpen,
   Download,
   Eye,
+  Film,
+  FolderKanban,
+  FolderOutput,
   GitBranch,
   Link2,
   Menu,
   Mic,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
+  Settings,
+  SlidersHorizontal,
+  Terminal,
   Upload,
   X,
 } from 'lucide-react';
 
-type ActiveTab = 'catalog' | 'studio' | 'story' | 'workbench' | 'memory';
+type ActiveTab = 'catalog' | 'studio' | 'story' | 'workbench' | 'memory' | 'exports';
 
-const NAV_ITEMS: Array<{ id: ActiveTab; label: string }> = [
-  { id: 'catalog', label: 'Recap Catalog' },
-  { id: 'studio', label: 'Production Studio' },
-  { id: 'story', label: 'Story Studio (ပုံပြင်/ဝတ္ထု)' },
-  { id: 'workbench', label: 'Sync Workbench' },
-  { id: 'memory', label: 'Story Memory' },
+const NAV_ITEMS: Array<{
+  id: ActiveTab;
+  label: string;
+  labelMm: string;
+  sectionTitle: string;
+  sectionTitleMm: string;
+  icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
+}> = [
+  {
+    id: 'catalog',
+    label: 'Projects',
+    labelMm: 'ပရောဂျက်များ',
+    sectionTitle: 'Projects',
+    sectionTitleMm: 'ပရောဂျက်များ',
+    icon: FolderKanban,
+  },
+  {
+    id: 'studio',
+    label: 'Production',
+    labelMm: 'ထုတ်လုပ်ရေး',
+    sectionTitle: 'Production Studio',
+    sectionTitleMm: 'ထုတ်လုပ်ရေးစတူဒီယို',
+    icon: SlidersHorizontal,
+  },
+  {
+    id: 'story',
+    label: 'Story Studio',
+    labelMm: 'ပုံပြင်/ဝတ္ထု',
+    sectionTitle: 'Story Studio',
+    sectionTitleMm: 'ပုံပြင်/ဝတ္ထု',
+    icon: BookOpen,
+  },
+  {
+    id: 'workbench',
+    label: 'Sync Workbench',
+    labelMm: 'အချိန်ကိုက်ညှိ',
+    sectionTitle: 'Sync Workbench',
+    sectionTitleMm: 'အချိန်ကိုက်ညှိစက်',
+    icon: AudioLines,
+  },
+  {
+    id: 'memory',
+    label: 'Story Memory',
+    labelMm: 'ဇာတ်ကြောင်းမှတ်ဉာဏ်',
+    sectionTitle: 'Story Memory',
+    sectionTitleMm: 'ဇာတ်ကြောင်းမှတ်ဉာဏ်',
+    icon: BookMarked,
+  },
+  {
+    id: 'exports',
+    label: 'Exports',
+    labelMm: 'ထုတ်ယူထားသည်များ',
+    sectionTitle: 'Exports',
+    sectionTitleMm: 'ထုတ်ယူထားသည်များ',
+    icon: FolderOutput,
+  },
 ];
 
 export default function App() {
@@ -94,7 +159,10 @@ export default function App() {
   const [studioJumpSegmentId, setStudioJumpSegmentId] = useState<
     number | undefined
   >(undefined);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
+  const [isSettingsMenuOpen, setIsSettingsMenuOpen] = useState<boolean>(false);
+  const [isDeveloperModalOpen, setIsDeveloperModalOpen] = useState<boolean>(false);
 
   const [newJobModalConfig, setNewJobModalConfig] = useState<{
     isOpen: boolean;
@@ -120,12 +188,37 @@ export default function App() {
     project: null,
   });
 
+  const [exportsHistory, setExportsHistory] = useState<ExportHistoryEntry[]>([]);
+
   const exportTimerIdsRef = useRef<number[]>([]);
   const attachedVideoUrlsRef = useRef<Record<string, string>>({});
+  const settingsMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     attachedVideoUrlsRef.current = attachedVideoUrls;
   }, [attachedVideoUrls]);
+
+  // Close settings dropdown on outside click or Escape
+  useEffect(() => {
+    if (!isSettingsMenuOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (
+        settingsMenuRef.current &&
+        !settingsMenuRef.current.contains(e.target as Node)
+      ) {
+        setIsSettingsMenuOpen(false);
+      }
+    };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsSettingsMenuOpen(false);
+    };
+    window.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleEscape);
+    return () => {
+      window.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleEscape);
+    };
+  }, [isSettingsMenuOpen]);
 
   // Cleanup blob object URLs on unmount
   useEffect(() => {
@@ -197,6 +290,22 @@ export default function App() {
   const activeProject =
     visibleProjects.find((p) => p.id === activeProjectId) || visibleProjects[0];
 
+  // Keep export history reactive for the Exports sidebar screen
+  useEffect(() => {
+    if (!activeProject) {
+      setExportsHistory([]);
+      return;
+    }
+    const refresh = () => {
+      setExportsHistory(getExportHistoryForProject(activeProject.id));
+    };
+    refresh();
+    window.addEventListener(EXPORT_HISTORY_EVENT, refresh);
+    return () => {
+      window.removeEventListener(EXPORT_HISTORY_EVENT, refresh);
+    };
+  }, [activeProject]);
+
   const handleToggleShowDemoProjects = (next: boolean) => {
     setShowDemoProjects(next);
     saveShowDemoPreference(next);
@@ -214,6 +323,7 @@ export default function App() {
       jobMode: options?.jobMode,
     });
     setIsMobileMenuOpen(false);
+    setIsSettingsMenuOpen(false);
   };
 
   const handleAttachLocalVideoFile = useCallback(
@@ -536,31 +646,38 @@ export default function App() {
     setIsMobileMenuOpen(false);
   };
 
+  const activeNavMeta =
+    NAV_ITEMS.find((item) => item.id === activeTab) || NAV_ITEMS[0];
+
   const renderEmptyProjectFallback = () => (
-    <div className="max-w-2xl mx-auto px-4 py-12 text-center">
-      <div className="border border-[#1E2430] bg-[#11151E] rounded-2xl p-6 sm:p-10 space-y-4">
-        <div className="w-12 h-12 rounded-xl bg-[#162033] border border-[#2B3B55] flex items-center justify-center text-[#60A5FA] mx-auto">
-          <Link2 className="w-6 h-6" />
+    <div className="max-w-xl mx-auto px-4 py-12">
+      <div className="border border-[#2C2F34] bg-[#17181B] rounded-[8px] p-6 sm:p-8 space-y-4 text-center">
+        <div className="w-10 h-10 rounded-[6px] bg-[#1F2125] border border-[#2C2F34] flex items-center justify-center text-[#9A9EA6] mx-auto">
+          <Link2 className="w-4 h-4" strokeWidth={1.75} />
         </div>
-        <h2 className="text-lg sm:text-xl font-bold text-white font-myanmar">
-          No active recap project yet
-        </h2>
-        <p className="text-xs sm:text-sm text-[#94A3B8] font-myanmar">
-          YouTube လင့်ခ် သို့မဟုတ် ဗီဒီယိုဖိုင် ထည့်သွင်း၍ Recap အသစ်ဖန်တီးပါ (သို့မဟုတ် Demo project များကို ဖွင့်ကြည့်နိုင်ပါသည်)။
-        </p>
-        <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+        <div className="space-y-1">
+          <h2 className="text-[18px] font-semibold text-[#E8E9EB]">
+            No active project selected
+          </h2>
+          <p className="text-[13px] text-[#9A9EA6] font-myanmar">
+            YouTube လင့်ခ် သို့မဟုတ် ဗီဒီယိုဖိုင် ထည့်သွင်း၍ ပရောဂျက်အသစ် ဖန်တီးပါ (သို့မဟုတ် Demo project များကို ဖွင့်ကြည့်နိုင်ပါသည်)။
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
           <button
+            type="button"
             onClick={() => openNewJobModal({ inputTab: 'link', jobMode: 'recap' })}
-            className="px-4 py-2.5 bg-[#3B82F6] hover:bg-[#2563EB] text-white text-xs font-semibold rounded-lg flex items-center gap-2 cursor-pointer"
+            className="studio-btn-primary px-3.5 py-2 flex items-center gap-1.5 cursor-pointer"
           >
-            <Plus className="w-4 h-4" />
-            <span>New Recap Job</span>
+            <Plus className="w-4 h-4" strokeWidth={1.75} />
+            <span>New project</span>
           </button>
           <button
+            type="button"
             onClick={() => handleToggleShowDemoProjects(true)}
-            className="px-4 py-2.5 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] text-white text-xs font-medium rounded-lg flex items-center gap-2 cursor-pointer"
+            className="studio-btn-secondary px-3.5 py-2 flex items-center gap-1.5 cursor-pointer"
           >
-            <Eye className="w-4 h-4 text-[#60A5FA]" />
+            <Eye className="w-4 h-4 text-[#9A9EA6]" strokeWidth={1.75} />
             <span>Show demo projects</span>
           </button>
         </div>
@@ -569,316 +686,585 @@ export default function App() {
   );
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#0B0E14] text-[#E7EAF0]">
-      {/* Responsive Top Navigation Header (Clean on 375px phone, <900px, and Desktop) */}
-      <header className="border-b border-[#1E2430] bg-[#0B0E14]/95 sticky top-0 z-40 backdrop-blur-xs">
-        <div className="flex items-center justify-between gap-3 px-3 sm:px-6 py-3 sm:py-4">
-          {/* Zone 1: Wordmark */}
-          <a
-            href="#catalog"
-            onClick={(e) => {
-              e.preventDefault();
-              handleSelectNav('catalog');
-            }}
-            className="text-base sm:text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0"
+    <div className="min-h-screen flex bg-[#0F1012] text-[#E8E9EB]">
+      {/* Fixed Left Sidebar (220px expanded, collapsible to 56px icons) */}
+      <aside
+        aria-label="Primary workspace navigation"
+        className={`hidden md:flex flex-col justify-between sticky top-0 h-screen shrink-0 border-r border-[#2C2F34] bg-[#17181B] transition-[width] duration-150 ${
+          isSidebarCollapsed ? 'w-[56px]' : 'w-[220px]'
+        }`}
+      >
+        <div className="flex flex-col min-h-0">
+          {/* Wordmark & Sidebar Collapse Toggle */}
+          <div
+            className={`h-12 flex items-center border-b border-[#2C2F34] shrink-0 ${
+              isSidebarCollapsed ? 'justify-center px-2' : 'justify-between px-3.5'
+            }`}
           >
-            RecapMM Studio
-          </a>
-
-          {/* Zone 2 (Desktop >= 900px): Full 4 navigation links */}
-          <nav className="hidden min-[900px]:flex items-center gap-6 text-sm font-medium text-[#94A3B8]">
-            {NAV_ITEMS.map((item) => (
+            {!isSidebarCollapsed && (
               <a
-                key={item.id}
-                href={`#${item.id}`}
+                href="#catalog"
                 onClick={(e) => {
                   e.preventDefault();
-                  handleSelectNav(item.id);
+                  handleSelectNav('catalog');
                 }}
-                className={`transition-colors whitespace-nowrap shrink-0 py-1 ${
-                  activeTab === item.id
-                    ? 'text-white underline underline-offset-8 decoration-[#3B82F6] decoration-2'
-                    : 'hover:text-white'
-                }`}
+                className="text-[15px] font-semibold tracking-tight text-[#E8E9EB] whitespace-nowrap truncate"
               >
-                {item.label}
+                RecapMM Studio
               </a>
-            ))}
-          </nav>
-
-          {/* Zone 3: Primary CTA + Mobile Menu Toggle (<900px) */}
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={() => openNewJobModal({ inputTab: 'link', jobMode: 'recap' })}
-              className="px-3 sm:px-4 py-2 text-xs font-semibold text-white bg-[#3B82F6] rounded-lg hover:bg-[#2563EB] transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5"
-            >
-              <Plus className="w-3.5 h-3.5 sm:hidden" />
-              <span>New Recap Job</span>
-            </button>
-
+            )}
             <button
               type="button"
-              onClick={() => setIsMobileMenuOpen((prev) => !prev)}
-              aria-label={isMobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-              aria-expanded={isMobileMenuOpen}
-              className="min-[900px]:hidden p-2 rounded-lg border border-[#242B3A] bg-[#11151E] text-[#CBD5E1] hover:text-white cursor-pointer"
+              onClick={() => setIsSidebarCollapsed((prev) => !prev)}
+              title={isSidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-label={isSidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              className="p-1.5 rounded-[6px] text-[#9A9EA6] hover:bg-[#26292D] hover:text-[#E8E9EB] transition-colors cursor-pointer shrink-0"
             >
-              {isMobileMenuOpen ? (
-                <X className="w-4 h-4" />
+              {isSidebarCollapsed ? (
+                <PanelLeftOpen className="w-4 h-4" strokeWidth={1.75} />
               ) : (
-                <Menu className="w-4 h-4" />
+                <PanelLeftClose className="w-4 h-4" strokeWidth={1.75} />
               )}
             </button>
           </div>
-        </div>
 
-        {/* Horizontal Scrollable Mobile/Tablet Tabs (<900px) — never truncates "Production Studio" */}
-        <nav
-          aria-label="Primary sections"
-          className="min-[900px]:hidden flex items-center gap-1.5 px-3 py-2 border-t border-[#181E2B] bg-[#0D1118] overflow-x-auto"
-        >
-          {NAV_ITEMS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => handleSelectNav(item.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                activeTab === item.id
-                  ? 'bg-[#3B82F6] text-white font-semibold'
-                  : 'bg-[#131823] text-[#94A3B8] hover:text-white'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </nav>
-
-        {/* Collapsible Mobile Hamburger Drawer (<900px) */}
-        {isMobileMenuOpen && (
-          <div className="min-[900px]:hidden border-t border-[#1E2430] bg-[#0E131C] px-4 py-3 space-y-2.5">
-            <div className="grid grid-cols-2 gap-2">
-              {NAV_ITEMS.map((item) => (
+          {/* Navigation Items */}
+          <nav className="p-2 space-y-0.5 overflow-y-auto">
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => handleSelectNav(item.id)}
-                  className={`px-3 py-2 rounded-lg text-xs font-medium text-left border transition-colors cursor-pointer ${
-                    activeTab === item.id
-                      ? 'bg-[#17253B] border-[#3B82F6] text-white'
-                      : 'bg-[#11151E] border-[#1E2430] text-[#CBD5E1]'
+                  title={`${item.label} · ${item.labelMm}`}
+                  className={`relative w-full flex items-center gap-2.5 rounded-[6px] text-[13px] transition-colors cursor-pointer ${
+                    isSidebarCollapsed ? 'justify-center px-2 py-2.5' : 'px-3 py-2 text-left'
+                  } ${
+                    isActive
+                      ? 'bg-[#1F2125] text-[#E8E9EB] font-medium'
+                      : 'text-[#9A9EA6] hover:bg-[#26292D] hover:text-[#E8E9EB]'
                   }`}
                 >
-                  {item.label}
+                  {isActive && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-[#E8833A]"
+                    />
+                  )}
+                  <Icon
+                    className={`w-4 h-4 shrink-0 ${
+                      isActive ? 'text-[#E8833A]' : 'text-[#9A9EA6]'
+                    }`}
+                    strokeWidth={1.75}
+                  />
+                  {!isSidebarCollapsed && (
+                    <span className="min-w-0 flex-1 truncate">
+                      <span>{item.label}</span>
+                      {item.id === 'story' && (
+                        <span className="ml-1.5 text-[11px] text-[#6B7079] font-myanmar">
+                          {item.labelMm}
+                        </span>
+                      )}
+                    </span>
+                  )}
                 </button>
-              ))}
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Active Project Footer inside Sidebar */}
+        {!isSidebarCollapsed && activeProject && (
+          <div className="p-3 border-t border-[#2C2F34] space-y-1 shrink-0">
+            <div className="text-[11px] text-[#6B7079]">
+              Active project · လက်ရှိ
+            </div>
+            <div className="text-[12px] font-medium text-[#E8E9EB] truncate">
+              {activeProject.englishTitle}
+            </div>
+            <div className="text-[11px] text-[#9A9EA6] font-myanmar truncate">
+              {activeProject.myanmarTitle}
             </div>
           </div>
         )}
-      </header>
+      </aside>
 
-      {/* GitHub Sync, Live Voice & Global Export Toolbar (wraps cleanly on 375px) */}
-      <div className="border-b border-[#1E2430] bg-[#0E131C] px-3 sm:px-6 py-2.5">
-        <div className="max-w-[1400px] mx-auto flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs">
-          <div className="flex items-center gap-2 text-[#CBD5E1] font-mono-tabular min-w-0">
-            <GitBranch className="w-3.5 h-3.5 text-[#60A5FA] shrink-0" />
-            <span className="shrink-0 hidden sm:inline">Git Remote:</span>
-            <span className="text-white font-semibold truncate">
-              https://github.com/thetkomaung9/myanmarmovierecap.git
-            </span>
-            <span className="text-[#4ADE80] shrink-0 hidden md:inline">
-              (main)
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              onClick={() => setIsLiveVoiceModalOpen(true)}
-              disabled={!activeProject}
-              className="px-2.5 sm:px-3 py-1.5 bg-[#1E293B] hover:bg-[#28354C] disabled:opacity-40 border border-[#3B82F6]/50 rounded-md text-[#60A5FA] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <Mic className="w-3.5 h-3.5 text-[#4ADE80] shrink-0" />
-              <span>Live Voice</span>
-            </button>
-
-            <button
-              onClick={triggerGlobalProjectExport}
-              disabled={!activeProject}
-              title="Global Shortcut: Cmd+E (or Ctrl+E)"
-              className="px-2.5 sm:px-3 py-1.5 bg-[#16A34A]/20 hover:bg-[#16A34A]/30 disabled:opacity-40 border border-[#16A34A]/40 rounded-md text-[#4ADE80] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5 shrink-0" />
-              <span>Export</span>
-              <kbd className="px-1 py-0.5 text-[10px] font-mono-tabular bg-[#0B0E14] border border-[#242B3A] rounded text-[#CBD5E1]">
-                ⌘E
-              </kbd>
-            </button>
-
-            <a
-              href="/api/github/archive"
-              download="myanmarmovierecap-source.tar.gz"
-              className="px-2.5 sm:px-3 py-1.5 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] rounded-md text-[#CBD5E1] transition-colors cursor-pointer"
-            >
-              Source .tar.gz
-            </a>
-
-            <button
-              onClick={() => setIsGitHubModalOpen(true)}
-              className="px-2.5 sm:px-3 py-1.5 bg-[#1D4ED8] hover:bg-[#2563EB] text-white font-semibold rounded-md flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <Upload className="w-3.5 h-3.5 shrink-0" />
-              <span>Push GitHub</span>
-            </button>
-          </div>
+      {/* Mobile Navigation Drawer (< md) */}
+      {isMobileMenuOpen && (
+        <div
+          className="fixed inset-0 z-50 md:hidden bg-black/70 flex"
+          onClick={() => setIsMobileMenuOpen(false)}
+        >
+          <aside
+            className="w-[240px] h-full bg-[#17181B] border-r border-[#2C2F34] flex flex-col justify-between p-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-3">
+              <div className="flex items-center justify-between pb-2 border-b border-[#2C2F34]">
+                <span className="text-[15px] font-semibold text-[#E8E9EB]">
+                  RecapMM Studio
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsMobileMenuOpen(false)}
+                  aria-label="Close navigation menu"
+                  className="p-1.5 rounded-[6px] text-[#9A9EA6] hover:bg-[#26292D] hover:text-[#E8E9EB] cursor-pointer"
+                >
+                  <X className="w-4 h-4" strokeWidth={1.75} />
+                </button>
+              </div>
+              <nav className="space-y-1">
+                {NAV_ITEMS.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleSelectNav(item.id)}
+                      className={`relative w-full flex items-center gap-2.5 px-3 py-2 rounded-[6px] text-[13px] text-left transition-colors cursor-pointer ${
+                        isActive
+                          ? 'bg-[#1F2125] text-[#E8E9EB] font-medium'
+                          : 'text-[#9A9EA6] hover:bg-[#26292D] hover:text-[#E8E9EB]'
+                      }`}
+                    >
+                      {isActive && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-[#E8833A]"
+                        />
+                      )}
+                      <Icon
+                        className={`w-4 h-4 shrink-0 ${
+                          isActive ? 'text-[#E8833A]' : 'text-[#9A9EA6]'
+                        }`}
+                        strokeWidth={1.75}
+                      />
+                      <span className="truncate">
+                        {item.label}
+                        <span className="ml-1.5 text-[11px] text-[#6B7079] font-myanmar">
+                          {item.labelMm}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </nav>
+            </div>
+            {activeProject && (
+              <div className="pt-3 border-t border-[#2C2F34] space-y-0.5">
+                <div className="text-[11px] text-[#6B7079]">Active project</div>
+                <div className="text-[12px] font-medium text-[#E8E9EB] truncate">
+                  {activeProject.englishTitle}
+                </div>
+              </div>
+            )}
+          </aside>
         </div>
-      </div>
+      )}
 
-      {/* Main Content Area */}
-      <main className="flex-1">
-        {activeTab === 'catalog' && (
-          <CatalogDiscoveryView
-            projects={visibleProjects}
-            activeProjectId={activeProject?.id || ''}
-            showDemoProjects={showDemoProjects}
-            onToggleShowDemoProjects={handleToggleShowDemoProjects}
-            userProjectCount={userProjects.length}
-            attachedVideoUrls={attachedVideoUrls}
-            onAttachLocalVideoFile={handleAttachLocalVideoFile}
-            onSelectProjectForStudio={(projectId, jumpSegmentId) => {
-              const target = visibleProjects.find((p) => p.id === projectId);
-              setActiveProjectId(projectId);
-              setStudioJumpSegmentId(jumpSegmentId);
-              setActiveTab(target?.jobMode === 'story' && !jumpSegmentId ? 'story' : 'studio');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onSelectProjectForWorkbench={(projectId) => {
-              setActiveProjectId(projectId);
-              setActiveTab('workbench');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onUpdateProject={handleUpdateProject}
-            onDeleteProject={handleDeleteProject}
-            onOpenNewJobModal={openNewJobModal}
-          />
-        )}
+      {/* Right Workspace Column */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Slim 48px Top Bar */}
+        <header className="h-12 border-b border-[#2C2F34] bg-[#17181B] px-3 sm:px-5 flex items-center justify-between gap-3 sticky top-0 z-40 shrink-0">
+          {/* Left: Mobile drawer trigger + current section title */}
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setIsMobileMenuOpen(true)}
+              aria-label="Open navigation menu"
+              className="md:hidden p-1.5 rounded-[6px] border border-[#2C2F34] bg-[#1F2125] text-[#E8E9EB] hover:bg-[#26292D] cursor-pointer shrink-0"
+            >
+              <Menu className="w-4 h-4" strokeWidth={1.75} />
+            </button>
+            <div className="flex items-baseline gap-2 min-w-0 truncate">
+              <h1 className="text-[15px] font-semibold text-[#E8E9EB] whitespace-nowrap">
+                {activeNavMeta.sectionTitle}
+              </h1>
+              <span className="text-[12px] text-[#6B7079] font-myanmar truncate hidden sm:inline">
+                · {activeNavMeta.sectionTitleMm}
+              </span>
+            </div>
+          </div>
 
-        {activeTab === 'story' && (
-          <StoryStudioView
-            activeProject={activeProject}
-            storyProjects={userProjects.filter((p) => p.jobMode === 'story')}
-            onCreateOrUpdateStoryProject={handleCreateOrUpdateStoryProject}
-            onSelectStoryProject={(id) => {
-              setActiveProjectId(id);
-            }}
-          />
-        )}
-
-        {activeTab === 'studio' &&
-          (activeProject ? (
-            <ProductionStudioView
-              project={activeProject}
-              projects={visibleProjects}
-              initialSegmentId={studioJumpSegmentId}
-              attachedVideoUrl={
-                attachedVideoUrls[activeProject.id] ||
-                activeProject.sourceVideoUrl ||
-                null
-              }
-              autoOpenRenderProjectId={pendingAutoRenderProjectId}
-              onClearAutoOpenRender={() => setPendingAutoRenderProjectId(null)}
-              onAttachLocalVideoFile={handleAttachLocalVideoFile}
-              onSelectProject={(id) => {
-                setActiveProjectId(id);
-                setStudioJumpSegmentId(undefined);
-              }}
-              onUpdateProject={handleUpdateProject}
-              onOpenNewJobModal={() =>
+          {/* Right: Primary "New project" button + Settings gear menu */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() =>
                 openNewJobModal({ inputTab: 'link', jobMode: 'recap' })
               }
-              onOpenLiveVoiceModal={() => setIsLiveVoiceModalOpen(true)}
-            />
-          ) : (
-            renderEmptyProjectFallback()
-          ))}
+              className="studio-btn-primary px-3 py-1.5 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Plus className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+              <span>New project</span>
+            </button>
 
-        {activeTab === 'workbench' &&
-          (activeProject ? (
-            <SyncWorkbenchView
-              project={activeProject}
+            <div className="relative" ref={settingsMenuRef}>
+              <button
+                type="button"
+                onClick={() => setIsSettingsMenuOpen((prev) => !prev)}
+                aria-label="Workspace settings and developer options"
+                aria-expanded={isSettingsMenuOpen}
+                className="p-1.5 rounded-[6px] border border-[#2C2F34] bg-[#1F2125] hover:bg-[#26292D] text-[#9A9EA6] hover:text-[#E8E9EB] transition-colors cursor-pointer"
+              >
+                <Settings className="w-4 h-4" strokeWidth={1.75} />
+              </button>
+
+              {isSettingsMenuOpen && (
+                <div className="studio-menu absolute right-0 mt-1.5 w-64 py-1.5 z-50">
+                  <div className="px-3 py-1.5 text-[11px] text-[#6B7079] border-b border-[#2C2F34]">
+                    Workspace tools · ဆက်တင်များ
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={!activeProject}
+                    onClick={() => {
+                      setIsSettingsMenuOpen(false);
+                      setIsLiveVoiceModalOpen(true);
+                    }}
+                    className="w-full px-3 py-2 text-left text-[13px] text-[#E8E9EB] hover:bg-[#26292D] disabled:opacity-45 flex items-center justify-between gap-2 cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Mic className="w-4 h-4 text-[#9A9EA6]" strokeWidth={1.75} />
+                      <span>Live Voice</span>
+                    </span>
+                    <span className="text-[11px] text-[#6B7079] font-myanmar">
+                      တိုက်ရိုက်အသံ
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={!activeProject}
+                    onClick={() => {
+                      setIsSettingsMenuOpen(false);
+                      setIsGlobalVideoExportModalOpen(true);
+                    }}
+                    className="w-full px-3 py-2 text-left text-[13px] text-[#E8E9EB] hover:bg-[#26292D] disabled:opacity-45 flex items-center justify-between gap-2 cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Film className="w-4 h-4 text-[#9A9EA6]" strokeWidth={1.75} />
+                      <span>Render &amp; export video</span>
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={!activeProject}
+                    onClick={() => {
+                      setIsSettingsMenuOpen(false);
+                      triggerGlobalProjectExport();
+                    }}
+                    className="w-full px-3 py-2 text-left text-[13px] text-[#E8E9EB] hover:bg-[#26292D] disabled:opacity-45 flex items-center justify-between gap-2 cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Download
+                        className="w-4 h-4 text-[#9A9EA6]"
+                        strokeWidth={1.75}
+                      />
+                      <span>Export package</span>
+                    </span>
+                    <span className="text-[11px] font-mono-tabular text-[#6B7079]">
+                      ⌘E
+                    </span>
+                  </button>
+
+                  <div className="my-1 border-t border-[#2C2F34]" />
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleToggleShowDemoProjects(!showDemoProjects)
+                    }
+                    className="w-full px-3 py-2 text-left text-[13px] text-[#E8E9EB] hover:bg-[#26292D] flex items-center justify-between gap-2 cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Eye className="w-4 h-4 text-[#9A9EA6]" strokeWidth={1.75} />
+                      <span>Demo projects</span>
+                    </span>
+                    <span className="text-[11px] text-[#9A9EA6]">
+                      {showDemoProjects ? 'Shown' : 'Hidden'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsSettingsMenuOpen(false);
+                      setIsDeveloperModalOpen(true);
+                    }}
+                    className="w-full px-3 py-2 text-left text-[13px] text-[#E8E9EB] hover:bg-[#26292D] flex items-center justify-between gap-2 cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Terminal
+                        className="w-4 h-4 text-[#9A9EA6]"
+                        strokeWidth={1.75}
+                      />
+                      <span>Developer &amp; Git</span>
+                    </span>
+                    <span className="text-[11px] text-[#6B7079]">Ops</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </header>
+
+        {/* Main Content Area */}
+        <main className="flex-1 min-w-0">
+          {activeTab === 'catalog' && (
+            <CatalogDiscoveryView
+              projects={visibleProjects}
+              activeProjectId={activeProject?.id || ''}
+              showDemoProjects={showDemoProjects}
+              onToggleShowDemoProjects={handleToggleShowDemoProjects}
+              userProjectCount={userProjects.length}
+              attachedVideoUrls={attachedVideoUrls}
+              onAttachLocalVideoFile={handleAttachLocalVideoFile}
+              onSelectProjectForStudio={(projectId, jumpSegmentId) => {
+                const target = visibleProjects.find((p) => p.id === projectId);
+                setActiveProjectId(projectId);
+                setStudioJumpSegmentId(jumpSegmentId);
+                setActiveTab(
+                  target?.jobMode === 'story' && !jumpSegmentId ? 'story' : 'studio'
+                );
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onSelectProjectForWorkbench={(projectId) => {
+                setActiveProjectId(projectId);
+                setActiveTab('workbench');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
               onUpdateProject={handleUpdateProject}
-              onOpenInStudio={(segId) => {
-                setStudioJumpSegmentId(segId);
-                setActiveTab('studio');
+              onDeleteProject={handleDeleteProject}
+              onOpenNewJobModal={openNewJobModal}
+            />
+          )}
+
+          {activeTab === 'story' && (
+            <StoryStudioView
+              activeProject={activeProject}
+              storyProjects={userProjects.filter((p) => p.jobMode === 'story')}
+              onCreateOrUpdateStoryProject={handleCreateOrUpdateStoryProject}
+              onSelectStoryProject={(id) => {
+                setActiveProjectId(id);
               }}
             />
-          ) : (
-            renderEmptyProjectFallback()
-          ))}
+          )}
 
-        {activeTab === 'memory' &&
-          (activeProject ? (
-            <StoryMemoryView
-              project={activeProject}
-              onUpdateProject={handleUpdateProject}
-            />
-          ) : (
-            renderEmptyProjectFallback()
-          ))}
-      </main>
+          {activeTab === 'studio' &&
+            (activeProject ? (
+              <ProductionStudioView
+                project={activeProject}
+                projects={visibleProjects}
+                initialSegmentId={studioJumpSegmentId}
+                attachedVideoUrl={
+                  attachedVideoUrls[activeProject.id] ||
+                  activeProject.sourceVideoUrl ||
+                  null
+                }
+                autoOpenRenderProjectId={pendingAutoRenderProjectId}
+                onClearAutoOpenRender={() => setPendingAutoRenderProjectId(null)}
+                onAttachLocalVideoFile={handleAttachLocalVideoFile}
+                onSelectProject={(id) => {
+                  setActiveProjectId(id);
+                  setStudioJumpSegmentId(undefined);
+                }}
+                onUpdateProject={handleUpdateProject}
+                onOpenNewJobModal={() =>
+                  openNewJobModal({ inputTab: 'link', jobMode: 'recap' })
+                }
+                onOpenLiveVoiceModal={() => setIsLiveVoiceModalOpen(true)}
+              />
+            ) : (
+              renderEmptyProjectFallback()
+            ))}
 
-      {/* Quiet Editorial Footer */}
-      <footer className="border-t border-[#1E2430] bg-[#0B0E14] px-4 sm:px-6 py-6 mt-12">
-        <div className="max-w-[1400px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#64748B] text-center sm:text-left">
-          <div>
-            RecapMM Studio — English to Myanmar Movie Narrator & 30fps Smart Sync Platform
-          </div>
-          <div className="flex flex-wrap items-center justify-center sm:justify-end gap-3 sm:gap-4">
-            <button
-              onClick={() => handleSelectNav('catalog')}
-              className="hover:text-white transition-colors cursor-pointer"
-            >
-              Recap Catalog
-            </button>
-            <button
-              onClick={() => handleSelectNav('studio')}
-              className="hover:text-white transition-colors cursor-pointer"
-            >
-              Production Studio
-            </button>
-            <button
-              onClick={() => handleSelectNav('story')}
-              className="hover:text-white transition-colors cursor-pointer font-myanmar"
-            >
-              Story Studio (ပုံပြင်/ဝတ္ထု)
-            </button>
-            <button
-              onClick={() => handleSelectNav('workbench')}
-              className="hover:text-white transition-colors cursor-pointer"
-            >
-              Sync Workbench
-            </button>
-            <button
-              onClick={() => handleSelectNav('memory')}
-              className="hover:text-white transition-colors cursor-pointer"
-            >
-              Story Memory
-            </button>
-            {activeProject && (
+          {activeTab === 'workbench' &&
+            (activeProject ? (
+              <SyncWorkbenchView
+                project={activeProject}
+                onUpdateProject={handleUpdateProject}
+                onOpenInStudio={(segId) => {
+                  setStudioJumpSegmentId(segId);
+                  setActiveTab('studio');
+                }}
+              />
+            ) : (
+              renderEmptyProjectFallback()
+            ))}
+
+          {activeTab === 'memory' &&
+            (activeProject ? (
+              <StoryMemoryView
+                project={activeProject}
+                onUpdateProject={handleUpdateProject}
+              />
+            ) : (
+              renderEmptyProjectFallback()
+            ))}
+
+          {activeTab === 'exports' &&
+            (activeProject ? (
+              <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-5 space-y-4">
+                <div className="studio-panel p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-[15px] font-semibold text-[#E8E9EB]">
+                      {activeProject.englishTitle}
+                      <span className="ml-2 text-[13px] font-normal text-[#9A9EA6] font-myanmar">
+                        · {activeProject.myanmarTitle}
+                      </span>
+                    </h2>
+                    <p className="text-[12px] text-[#6B7079] mt-0.5">
+                      Rendered videos saved in browser storage and export package history
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={triggerGlobalProjectExport}
+                      className="studio-btn-secondary px-3 py-1.5 flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Download className="w-4 h-4" strokeWidth={1.75} />
+                      <span>Export JSON &amp; SRT</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsGlobalVideoExportModalOpen(true)}
+                      className="studio-btn-primary px-3 py-1.5 flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Film className="w-4 h-4" strokeWidth={1.75} />
+                      <span>Render MP4</span>
+                    </button>
+                  </div>
+                </div>
+
+                <ExportAnalyticsPanel
+                  project={activeProject}
+                  history={exportsHistory}
+                  onSwitchToExportTab={() =>
+                    setIsGlobalVideoExportModalOpen(true)
+                  }
+                />
+              </div>
+            ) : (
+              renderEmptyProjectFallback()
+            ))}
+        </main>
+      </div>
+
+      {/* Developer & Repository Modal (moved out of main view) */}
+      {isDeveloperModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          onClick={() => setIsDeveloperModalOpen(false)}
+        >
+          <div
+            className="studio-menu w-full max-w-lg overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b border-[#2C2F34] flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Terminal className="w-4 h-4 text-[#E8833A]" strokeWidth={1.75} />
+                <h2 className="text-[15px] font-semibold text-[#E8E9EB]">
+                  Developer &amp; repository tools
+                </h2>
+              </div>
               <button
-                onClick={() => setIsLiveVoiceModalOpen(true)}
-                className="text-[#4ADE80] hover:text-white transition-colors cursor-pointer font-mono-tabular"
+                type="button"
+                onClick={() => setIsDeveloperModalOpen(false)}
+                aria-label="Close developer dialog"
+                className="p-1 rounded-[6px] text-[#9A9EA6] hover:bg-[#26292D] hover:text-[#E8E9EB] cursor-pointer"
               >
-                Live Voice Studio
+                <X className="w-4 h-4" strokeWidth={1.75} />
               </button>
-            )}
-            <button
-              onClick={() => setIsGitHubModalOpen(true)}
-              className="text-[#60A5FA] hover:text-white transition-colors cursor-pointer font-mono-tabular"
-            >
-              GitHub Sync
-            </button>
+            </div>
+
+            <div className="p-4 space-y-4">
+              {/* Git Remote Info */}
+              <div className="studio-raised p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-[12px]">
+                  <span className="text-[#9A9EA6] flex items-center gap-1.5">
+                    <GitBranch className="w-4 h-4" strokeWidth={1.75} />
+                    <span>Git remote</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-[11px] text-[#9A9EA6]">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#3FB37F]" />
+                    <span>main</span>
+                  </span>
+                </div>
+                <div className="text-[12px] font-mono-tabular text-[#E8E9EB] break-all">
+                  https://github.com/thetkomaung9/myanmarmovierecap.git
+                </div>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsDeveloperModalOpen(false);
+                      setIsGitHubModalOpen(true);
+                    }}
+                    className="studio-btn-primary px-3 py-1.5 flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Upload className="w-4 h-4" strokeWidth={1.75} />
+                    <span>Push GitHub</span>
+                  </button>
+                  <a
+                    href="/api/github/archive"
+                    download="myanmarmovierecap-source.tar.gz"
+                    className="studio-btn-secondary px-3 py-1.5 inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Download className="w-4 h-4" strokeWidth={1.75} />
+                    <span>Source .tar.gz</span>
+                  </a>
+                </div>
+              </div>
+
+              {/* Studio Tools & Shortcuts */}
+              <div className="studio-raised p-3 space-y-2.5">
+                <div className="text-[12px] font-medium text-[#E8E9EB]">
+                  Studio tools &amp; shortcuts
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={!activeProject}
+                    onClick={() => {
+                      setIsDeveloperModalOpen(false);
+                      setIsLiveVoiceModalOpen(true);
+                    }}
+                    className="studio-btn-secondary px-3 py-1.5 flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Mic className="w-4 h-4" strokeWidth={1.75} />
+                    <span>Live Voice</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!activeProject}
+                    onClick={() => {
+                      setIsDeveloperModalOpen(false);
+                      triggerGlobalProjectExport();
+                    }}
+                    className="studio-btn-secondary px-3 py-1.5 flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Download className="w-4 h-4" strokeWidth={1.75} />
+                    <span>Export package</span>
+                  </button>
+                </div>
+                <div className="pt-2 border-t border-[#2C2F34] flex items-center justify-between text-[12px] text-[#9A9EA6]">
+                  <span>Export Smart Sync JSON &amp; SRT package</span>
+                  <span className="font-mono-tabular text-[#E8E9EB]">
+                    ⌘E / Ctrl+E
+                  </span>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
-      </footer>
+      )}
 
       <NewRecapJobModal
         isOpen={newJobModalConfig.isOpen}

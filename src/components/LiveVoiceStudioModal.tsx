@@ -7,10 +7,10 @@ import {
   PhoneOff,
   Radio,
   Send,
-  Sparkles,
+  Film,
   Square,
   Volume2,
-  Wand2,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 import { MovieRecapProject } from '../data/recapCatalog';
@@ -520,40 +520,40 @@ export const LiveVoiceStudioModal: React.FC<LiveVoiceStudioModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4">
-      <div className="w-full max-w-4xl border border-[#242B3A] bg-[#11151E] rounded-xl overflow-hidden shadow-2xl flex flex-col max-h-[94vh]">
+    <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-2.5 sm:p-4">
+      <div className="w-full max-w-4xl studio-panel rounded-lg overflow-hidden shadow-[0_12px_32px_rgba(0,0,0,0.55)] flex flex-col max-h-[94vh]">
         {/* Top Broadcast Console Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-[#1E2430] bg-[#0D1118]">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-[#2C2F34] bg-[#17181B]">
           <div className="flex items-center gap-3 min-w-0">
             <div
-              className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+              className={`w-2 h-2 rounded-full shrink-0 ${
                 connectionState === 'connected'
-                  ? 'bg-[#4ADE80] animate-pulse'
+                  ? 'bg-[#3FB37F]'
                   : connectionState === 'connecting'
-                  ? 'bg-[#FBBF24] animate-pulse'
-                  : 'bg-[#64748B]'
+                  ? 'bg-[#D9A23A]'
+                  : 'bg-[#6B7079]'
               }`}
             />
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-sm sm:text-base font-bold text-white">
-                  Live Voice Director & Burmese Narrator Studio
+                <h2 className="text-[14px] font-semibold text-[#E8E9EB]">
+                  Live voice director
                 </h2>
-                <span className="text-xs font-mono-tabular text-[#60A5FA]">
-                  gemini-4-live · 16kHz/24kHz PCM
+                <span className="text-xs font-mono-tabular text-[#9A9EA6]">
+                  16kHz / 24kHz PCM
                 </span>
               </div>
-              <p className="text-xs text-[#94A3B8] font-myanmar truncate">
+              <p className="text-xs text-[#9A9EA6] font-myanmar truncate">
                 {project.englishTitle} — {project.myanmarTitle}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3 ml-auto">
+          <div className="flex items-center gap-2.5 ml-auto">
             {connectionState === 'connected' && (
-              <div className="px-3 py-1 rounded-lg bg-[#0F291E] border border-[#16A34A]/50 text-xs font-mono-tabular text-[#4ADE80] flex items-center gap-2">
-                <Radio className="w-3.5 h-3.5 animate-pulse" />
-                <span>ON AIR · {formatSessionTimer(sessionSeconds)}</span>
+              <div className="px-2.5 py-1 rounded-md bg-[#1F2125] border border-[#3FB37F]/50 text-xs font-mono-tabular text-[#3FB37F] flex items-center gap-1.5">
+                <Radio className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <span>Live · {formatSessionTimer(sessionSeconds)}</span>
               </div>
             )}
 
@@ -562,9 +562,10 @@ export const LiveVoiceStudioModal: React.FC<LiveVoiceStudioModalProps> = ({
                 cleanupLiveSession();
                 onClose();
               }}
-              className="text-[#94A3B8] hover:text-white cursor-pointer p-1"
+              className="studio-btn-ghost p-1 cursor-pointer"
+              aria-label="Close"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4" strokeWidth={1.75} />
             </button>
           </div>
         </div>
@@ -572,38 +573,38 @@ export const LiveVoiceStudioModal: React.FC<LiveVoiceStudioModalProps> = ({
         {/* Main 2-Column Studio Body */}
         <div className="grid grid-cols-1 lg:grid-cols-12 flex-1 overflow-y-auto lg:overflow-hidden">
           {/* LEFT PANE (5 cols): Live Audio Visualizer, Voice/Mode Setup & Active Segment Cue */}
-          <div className="lg:col-span-5 border-b lg:border-b-0 lg:border-r border-[#1E2430] bg-[#0B0E14] p-4 sm:p-5 space-y-4 lg:overflow-y-auto">
+          <div className="lg:col-span-5 border-b lg:border-b-0 lg:border-r border-[#2C2F34] bg-[#0F1012] p-4 space-y-4 lg:overflow-y-auto">
             {/* Primary Connect / Disconnect Call Control */}
-            <div className="border border-[#1E2430] bg-[#11151E] rounded-xl p-4 space-y-4">
+            <div className="studio-panel p-4 space-y-3.5">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-white">
-                  Real-Time Voice Channel
+                <span className="text-xs font-semibold text-[#E8E9EB]">
+                  Voice channel
                 </span>
-                <span className="text-[11px] font-mono-tabular text-[#94A3B8]">
+                <span className="text-[11px] font-mono-tabular text-[#9A9EA6]">
                   {connectionState === 'connected'
                     ? isModelSpeaking
-                      ? 'GEMINI SPEAKING (24kHz)'
+                      ? 'Speaking (24kHz)'
                       : isMicMuted
-                      ? 'MIC MUTED'
-                      : 'LISTENING (16kHz)'
-                    : 'STANDBY'}
+                      ? 'Mic muted'
+                      : 'Listening (16kHz)'
+                    : 'Standby'}
                 </span>
               </div>
 
-              {/* Dual 16-Bar Studio Level Meters (Mic Input & Gemini Output) */}
-              <div className="space-y-2.5 bg-[#080A0F] border border-[#1A202C] rounded-lg p-3">
+              {/* Dual 16-Bar Studio Level Meters */}
+              <div className="space-y-2.5 bg-[#0F1012] border border-[#2C2F34] rounded-md p-3">
                 {/* Mic Input Meter */}
                 <div className="space-y-1">
                   <div className="flex items-center justify-between text-[11px] font-mono-tabular">
-                    <span className="text-[#94A3B8] flex items-center gap-1.5">
-                      <Mic className="w-3 h-3 text-[#4ADE80]" />
-                      <span>MIC IN (16kHz PCM)</span>
+                    <span className="text-[#9A9EA6] flex items-center gap-1.5">
+                      <Mic className="w-3 h-3 text-[#3FB37F]" strokeWidth={1.75} />
+                      <span>Mic in</span>
                     </span>
-                    <span className="text-[#CBD5E1]">
-                      {isMicMuted ? 'MUTED' : `${micLevel}%`}
+                    <span className="text-[#9A9EA6]">
+                      {isMicMuted ? 'Muted' : `${micLevel}%`}
                     </span>
                   </div>
-                  <div className="grid grid-cols-16 gap-1 h-2">
+                  <div className="grid grid-cols-16 gap-1 h-1.5">
                     {Array.from({ length: 16 }).map((_, idx) => {
                       const threshold = ((idx + 1) / 16) * 100;
                       const active =
@@ -616,9 +617,9 @@ export const LiveVoiceStudioModal: React.FC<LiveVoiceStudioModalProps> = ({
                           className={`rounded-xs transition-colors duration-75 ${
                             active
                               ? idx > 12
-                                ? 'bg-[#F59E0B]'
-                                : 'bg-[#4ADE80]'
-                              : 'bg-[#182030]'
+                                ? 'bg-[#D9A23A]'
+                                : 'bg-[#3FB37F]'
+                              : 'bg-[#1F2125]'
                           }`}
                         />
                       );
@@ -626,18 +627,18 @@ export const LiveVoiceStudioModal: React.FC<LiveVoiceStudioModalProps> = ({
                   </div>
                 </div>
 
-                {/* Gemini Live Output Meter */}
+                {/* Output Meter */}
                 <div className="space-y-1">
                   <div className="flex items-center justify-between text-[11px] font-mono-tabular">
-                    <span className="text-[#94A3B8] flex items-center gap-1.5">
-                      <Volume2 className="w-3 h-3 text-[#60A5FA]" />
-                      <span>GEMINI LIVE (24kHz PCM)</span>
+                    <span className="text-[#9A9EA6] flex items-center gap-1.5">
+                      <Volume2 className="w-3 h-3 text-[#E8833A]" strokeWidth={1.75} />
+                      <span>Monitor out</span>
                     </span>
-                    <span className="text-[#60A5FA]">
-                      {isModelSpeaking ? 'SPEAKING' : 'IDLE'}
+                    <span className="text-[#E8833A]">
+                      {isModelSpeaking ? 'Active' : 'Idle'}
                     </span>
                   </div>
-                  <div className="grid grid-cols-16 gap-1 h-2">
+                  <div className="grid grid-cols-16 gap-1 h-1.5">
                     {Array.from({ length: 16 }).map((_, idx) => {
                       const threshold = ((idx + 1) / 16) * 100;
                       const active =
@@ -648,7 +649,7 @@ export const LiveVoiceStudioModal: React.FC<LiveVoiceStudioModalProps> = ({
                         <div
                           key={idx}
                           className={`rounded-xs transition-colors duration-75 ${
-                            active ? 'bg-[#3B82F6]' : 'bg-[#182030]'
+                            active ? 'bg-[#E8833A]' : 'bg-[#1F2125]'
                           }`}
                         />
                       );
@@ -664,17 +665,17 @@ export const LiveVoiceStudioModal: React.FC<LiveVoiceStudioModalProps> = ({
                     type="button"
                     onClick={startLiveVoiceSession}
                     disabled={connectionState === 'connecting'}
-                    className="flex-1 py-2.5 px-4 bg-[#16A34A] hover:bg-[#15803D] disabled:opacity-50 text-white text-xs font-semibold rounded-lg flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                    className="studio-btn-primary flex-1 py-2 px-4 text-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                   >
                     {connectionState === 'connecting' ? (
                       <>
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>Connecting gemini-4-live...</span>
+                        <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.75} />
+                        <span>Connecting...</span>
                       </>
                     ) : (
                       <>
-                        <Mic className="w-4 h-4" />
-                        <span>Start Live Voice Session</span>
+                        <Mic className="w-4 h-4" strokeWidth={1.75} />
+                        <span>Start voice session</span>
                       </>
                     )}
                   </button>
@@ -683,21 +684,21 @@ export const LiveVoiceStudioModal: React.FC<LiveVoiceStudioModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setIsMicMuted((m) => !m)}
-                      className={`px-3.5 py-2.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      className={`px-3 py-2 rounded-md border text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors ${
                         isMicMuted
-                          ? 'bg-[#3B1D24] border-[#6E303D] text-[#FCA5A5]'
-                          : 'bg-[#19202E] border-[#2B3548] text-white hover:bg-[#232C3F]'
+                          ? 'bg-[#1F2125] border-[#E5534B]/60 text-[#E5534B]'
+                          : 'bg-[#1F2125] border-[#2C2F34] text-[#E8E9EB] hover:bg-[#26292D]'
                       }`}
                     >
                       {isMicMuted ? (
                         <>
-                          <MicOff className="w-3.5 h-3.5" />
+                          <MicOff className="w-3.5 h-3.5" strokeWidth={1.75} />
                           <span>Unmute</span>
                         </>
                       ) : (
                         <>
-                          <Mic className="w-3.5 h-3.5 text-[#4ADE80]" />
-                          <span>Mute Mic</span>
+                          <Mic className="w-3.5 h-3.5 text-[#3FB37F]" strokeWidth={1.75} />
+                          <span>Mute</span>
                         </>
                       )}
                     </button>
@@ -706,9 +707,9 @@ export const LiveVoiceStudioModal: React.FC<LiveVoiceStudioModalProps> = ({
                       <button
                         type="button"
                         onClick={stopAllOutputPlayback}
-                        className="px-3 py-2.5 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] text-xs font-medium text-[#CBD5E1] rounded-lg flex items-center gap-1.5 cursor-pointer"
+                        className="studio-btn-secondary px-3 py-2 text-xs flex items-center gap-1.5 cursor-pointer"
                       >
-                        <Square className="w-3 h-3" />
+                        <Square className="w-3 h-3" strokeWidth={1.75} />
                         <span>Interrupt</span>
                       </button>
                     )}
@@ -719,39 +720,39 @@ export const LiveVoiceStudioModal: React.FC<LiveVoiceStudioModalProps> = ({
                         cleanupLiveSession();
                         setConnectionState('idle');
                       }}
-                      className="flex-1 py-2.5 px-3 bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-semibold rounded-lg flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                      className="flex-1 py-2 px-3 bg-[#E5534B] hover:bg-[#E5534B]/90 text-white text-xs font-semibold rounded-md flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                     >
-                      <PhoneOff className="w-3.5 h-3.5" />
-                      <span>End Session</span>
+                      <PhoneOff className="w-3.5 h-3.5" strokeWidth={1.75} />
+                      <span>End session</span>
                     </button>
                   </>
                 )}
               </div>
 
               {errorMessage && (
-                <div className="p-2.5 rounded-lg bg-[#3B1D24] border border-[#6E303D] text-xs text-[#FCA5A5]">
+                <div className="studio-panel border-l-[3px] border-l-[#E5534B] p-2.5 text-xs text-[#E8E9EB]">
                   {errorMessage}
                 </div>
               )}
             </div>
 
             {/* Voice Persona & Director Mode Configuration */}
-            <div className="border border-[#1E2430] bg-[#11151E] rounded-xl p-4 space-y-3">
+            <div className="studio-panel p-4 space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-white mb-1.5">
-                  Live Voice Persona (Prebuilt Voice)
+                <label className="block text-xs font-semibold text-[#E8E9EB] mb-1.5">
+                  Voice preset
                 </label>
-                <div className="grid grid-cols-5 gap-1.5">
+                <div className="grid grid-cols-5 gap-1 p-1 bg-[#0F1012] border border-[#2C2F34] rounded-md">
                   {VOICE_OPTIONS.map((v) => (
                     <button
                       key={v.id}
                       type="button"
                       disabled={connectionState === 'connected'}
                       onClick={() => setSelectedVoice(v.id)}
-                      className={`py-1.5 px-2 rounded-lg border text-xs font-medium cursor-pointer transition-colors disabled:opacity-60 ${
+                      className={`py-1.5 px-1.5 rounded text-xs font-medium cursor-pointer transition-colors disabled:opacity-60 ${
                         selectedVoice === v.id
-                          ? 'bg-[#3B82F6] border-[#3B82F6] text-white'
-                          : 'bg-[#0B0E14] border-[#242B3A] text-[#94A3B8] hover:text-white'
+                          ? 'bg-[#E8833A] text-[#120E0B]'
+                          : 'text-[#9A9EA6] hover:text-[#E8E9EB]'
                       }`}
                     >
                       {v.label}
@@ -761,8 +762,8 @@ export const LiveVoiceStudioModal: React.FC<LiveVoiceStudioModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-white mb-1.5">
-                  Director Coaching Mode
+                <label className="block text-xs font-semibold text-[#E8E9EB] mb-1.5">
+                  Coaching mode
                 </label>
                 <div className="space-y-1.5">
                   {MODE_OPTIONS.map((m) => (
@@ -771,14 +772,14 @@ export const LiveVoiceStudioModal: React.FC<LiveVoiceStudioModalProps> = ({
                       type="button"
                       disabled={connectionState === 'connected'}
                       onClick={() => setDirectorMode(m.id)}
-                      className={`w-full text-left p-2.5 rounded-lg border transition-colors cursor-pointer disabled:opacity-60 ${
+                      className={`w-full text-left p-2.5 rounded-md border transition-colors cursor-pointer disabled:opacity-60 ${
                         directorMode === m.id
-                          ? 'bg-[#161F30] border-[#3B82F6] text-white'
-                          : 'bg-[#0B0E14] border-[#1E2430] text-[#94A3B8] hover:text-white'
+                          ? 'bg-[#1F2125] border-[#E8833A] text-[#E8E9EB]'
+                          : 'bg-[#0F1012] border-[#2C2F34] text-[#9A9EA6] hover:text-[#E8E9EB]'
                       }`}
                     >
                       <div className="text-xs font-semibold">{m.label}</div>
-                      <div className="text-[11px] text-[#94A3B8] font-myanmar">
+                      <div className="text-[11px] text-[#9A9EA6] font-myanmar">
                         {m.subtitle}
                       </div>
                     </button>
@@ -789,17 +790,17 @@ export const LiveVoiceStudioModal: React.FC<LiveVoiceStudioModalProps> = ({
 
             {/* Active Segment Cue Card */}
             {activeUnit && (
-              <div className="border border-[#1E2430] bg-[#11151E] rounded-xl p-4 space-y-2.5">
+              <div className="studio-panel p-4 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-white">
-                    Target Segment for Live Coaching
+                  <span className="text-xs font-semibold text-[#E8E9EB]">
+                    Target line
                   </span>
                   <select
                     value={selectedSegmentId}
                     onChange={(e) =>
                       setSelectedSegmentId(Number(e.target.value))
                     }
-                    className="px-2 py-1 bg-[#0B0E14] border border-[#242B3A] rounded text-xs font-mono-tabular text-white"
+                    className="studio-select px-2 py-1 text-xs font-mono-tabular"
                   >
                     {project.units.map((u) => (
                       <option key={u.id} value={u.id}>
@@ -810,11 +811,11 @@ export const LiveVoiceStudioModal: React.FC<LiveVoiceStudioModalProps> = ({
                   </select>
                 </div>
 
-                <div className="p-2.5 rounded bg-[#0B0E14] border border-[#1E2430] space-y-1">
-                  <div className="text-[11px] text-[#94A3B8]">
+                <div className="p-2.5 rounded-md bg-[#0F1012] border border-[#2C2F34] space-y-1">
+                  <div className="text-[11px] text-[#9A9EA6]">
                     EN: &ldquo;{activeUnit.source_text}&rdquo;
                   </div>
-                  <div className="text-xs text-[#E2E8F0] font-myanmar">
+                  <div className="text-xs text-[#E8E9EB] font-myanmar">
                     MM: {activeUnit.translation || '—'}
                   </div>
                 </div>
@@ -828,21 +829,21 @@ export const LiveVoiceStudioModal: React.FC<LiveVoiceStudioModalProps> = ({
                       ).toFixed(1)}s window.`
                     )
                   }
-                  className="w-full py-2 px-3 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] rounded-lg text-xs font-medium text-[#60A5FA] flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="studio-btn-secondary w-full py-2 px-3 text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <Wand2 className="w-3.5 h-3.5" />
-                  <span>Ask Live Director to Rehearse Segment #{activeUnit.id}</span>
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-[#E8833A]" strokeWidth={1.75} />
+                  <span>Rehearse line #{activeUnit.id}</span>
                 </button>
               </div>
             )}
           </div>
 
           {/* RIGHT PANE (7 cols): Real-Time Live Voice Transcript & Interactive Cues */}
-          <div className="lg:col-span-7 flex flex-col bg-[#11151E] h-[520px] lg:h-auto">
+          <div className="lg:col-span-7 flex flex-col bg-[#17181B] h-[520px] lg:h-auto">
             {/* Quick Voice Conversation Prompts */}
-            <div className="px-5 py-3 border-b border-[#1E2430] bg-[#0E121B] flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] text-[#94A3B8] mr-1">
-                Quick Cues:
+            <div className="px-4 py-2.5 border-b border-[#2C2F34] bg-[#1F2125] flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] text-[#9A9EA6] mr-1">
+                Quick cues:
               </span>
               <button
                 type="button"
@@ -851,9 +852,9 @@ export const LiveVoiceStudioModal: React.FC<LiveVoiceStudioModalProps> = ({
                     `How can we make the opening Burmese hook for "${project.englishTitle}" (${project.myanmarTitle}) more suspenseful?`
                   )
                 }
-                className="px-2.5 py-1 bg-[#161C28] hover:bg-[#1F2737] border border-[#263042] rounded text-[11px] text-[#CBD5E1] cursor-pointer"
+                className="studio-btn-secondary px-2.5 py-1 text-[11px] cursor-pointer"
               >
-                Suspenseful Burmese Hook
+                Opening hook
               </button>
               <button
                 type="button"
@@ -862,9 +863,9 @@ export const LiveVoiceStudioModal: React.FC<LiveVoiceStudioModalProps> = ({
                     `Check our character name consistency rules: ${project.storyContext.name_consistency.join('; ')}. Read them aloud in Burmese.`
                   )
                 }
-                className="px-2.5 py-1 bg-[#161C28] hover:bg-[#1F2737] border border-[#263042] rounded text-[11px] text-[#CBD5E1] cursor-pointer"
+                className="studio-btn-secondary px-2.5 py-1 text-[11px] cursor-pointer"
               >
-                Rehearse Cast Names
+                Cast names
               </button>
               <button
                 type="button"
@@ -873,27 +874,20 @@ export const LiveVoiceStudioModal: React.FC<LiveVoiceStudioModalProps> = ({
                     `Give me a 1-sentence cliffhanger ending in spoken Burmese for Episode 1 of "${project.myanmarTitle}".`
                   )
                 }
-                className="px-2.5 py-1 bg-[#161C28] hover:bg-[#1F2737] border border-[#263042] rounded text-[11px] text-[#CBD5E1] cursor-pointer"
+                className="studio-btn-secondary px-2.5 py-1 text-[11px] cursor-pointer"
               >
-                Episode Cliffhanger
+                Episode cliffhanger
               </button>
             </div>
 
             {/* Live Streaming Transcript Feed */}
             <div className="flex-1 p-5 space-y-3 overflow-y-auto">
               {turns.length === 0 ? (
-                <div className="h-full flex flex-col items-center justify-center text-center px-6 py-12 space-y-3">
-                  <div className="w-12 h-12 rounded-full bg-[#161F30] border border-[#2B3B55] flex items-center justify-center text-[#60A5FA]">
-                    <Sparkles className="w-5 h-5" />
-                  </div>
-                  <div className="space-y-1 max-w-md">
-                    <h3 className="text-sm font-semibold text-white">
-                      Real-Time Voice Conversation with Gemini Live
-                    </h3>
-                    <p className="text-xs text-[#94A3B8] leading-relaxed">
-                      Click <strong>Start Live Voice Session</strong> on the left to open a low-latency bi-directional audio stream (`gemini-4-live`). Speak naturally in English or Burmese to rehearse movie recap lines, refine pacing, or audit story continuity.
-                    </p>
-                  </div>
+                <div className="h-full flex flex-col items-center justify-center text-center px-6 py-12 space-y-2.5">
+                  <Film className="w-5 h-5 text-[#6B7079]" strokeWidth={1.75} />
+                  <p className="text-xs text-[#9A9EA6] max-w-sm leading-relaxed">
+                    Start a voice session on the left to rehearse Burmese narration lines, adjust pacing, or check story continuity.
+                  </p>
                 </div>
               ) : (
                 turns.map((turn) => (
@@ -908,22 +902,22 @@ export const LiveVoiceStudioModal: React.FC<LiveVoiceStudioModalProps> = ({
                     }`}
                   >
                     {turn.role === 'system' ? (
-                      <div className="px-3 py-1.5 rounded-lg bg-[#0B0E14] border border-[#1E2430] text-[11px] font-mono-tabular text-[#94A3B8]">
+                      <div className="px-3 py-1.5 rounded-md bg-[#0F1012] border border-[#2C2F34] text-[11px] font-mono-tabular text-[#9A9EA6]">
                         {turn.text}
                       </div>
                     ) : (
                       <div
-                        className={`max-w-[85%] rounded-xl p-3.5 space-y-2 border ${
+                        className={`max-w-[85%] rounded-lg p-3 space-y-2 border ${
                           turn.role === 'user'
-                            ? 'bg-[#1D4ED8]/25 border-[#3B82F6]/40 text-white'
-                            : 'bg-[#0B0E14] border-[#1E2430] text-[#E7EAF0]'
+                            ? 'bg-[#1F2125] border-[#E8833A]/50 text-[#E8E9EB]'
+                            : 'bg-[#0F1012] border-[#2C2F34] text-[#E8E9EB]'
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-4 text-[10px] font-mono-tabular text-[#94A3B8]">
+                        <div className="flex items-center justify-between gap-4 text-[10px] font-mono-tabular text-[#9A9EA6]">
                           <span>
                             {turn.role === 'user'
-                              ? 'YOU (VOICE / CUE)'
-                              : `GEMINI LIVE (${selectedVoice.toUpperCase()})`}
+                              ? 'You'
+                              : `Director (${selectedVoice})`}
                           </span>
                           <span>{turn.timestamp}</span>
                         </div>
@@ -937,21 +931,19 @@ export const LiveVoiceStudioModal: React.FC<LiveVoiceStudioModalProps> = ({
                             <button
                               type="button"
                               onClick={() => handleApplyTurnToSegment(turn)}
-                              className="px-2.5 py-1 rounded bg-[#161C28] hover:bg-[#232C3F] border border-[#2B3548] text-[11px] text-[#60A5FA] flex items-center gap-1 cursor-pointer"
+                              className="studio-btn-secondary px-2.5 py-1 text-[11px] flex items-center gap-1 cursor-pointer"
                             >
                               {appliedTurnId === turn.id ? (
                                 <>
-                                  <Check className="w-3 h-3 text-[#4ADE80]" />
-                                  <span className="text-[#4ADE80]">
-                                    Applied to ID #{activeUnit.id}
+                                  <Check className="w-3 h-3 text-[#3FB37F]" strokeWidth={1.75} />
+                                  <span className="text-[#3FB37F]">
+                                    Applied to #{activeUnit.id}
                                   </span>
                                 </>
                               ) : (
-                                <>
-                                  <span>
-                                    Apply to Segment #{activeUnit.id}
-                                  </span>
-                                </>
+                                <span>
+                                  Apply to line #{activeUnit.id}
+                                </span>
                               )}
                             </button>
                           </div>
@@ -970,7 +962,7 @@ export const LiveVoiceStudioModal: React.FC<LiveVoiceStudioModalProps> = ({
                 e.preventDefault();
                 handleSendTextToLive(promptInput);
               }}
-              className="p-4 border-t border-[#1E2430] bg-[#0B0E14] flex items-center gap-2.5"
+              className="p-3.5 border-t border-[#2C2F34] bg-[#0F1012] flex items-center gap-2.5"
             >
               <input
                 type="text"
@@ -978,18 +970,18 @@ export const LiveVoiceStudioModal: React.FC<LiveVoiceStudioModalProps> = ({
                 onChange={(e) => setPromptInput(e.target.value)}
                 placeholder={
                   connectionState === 'connected'
-                    ? 'Speak into your mic or type a cue for Gemini Live...'
-                    : 'Start Live Voice Session to speak or send cues...'
+                    ? 'Speak into your mic or type a cue...'
+                    : 'Start a voice session to speak or send cues...'
                 }
-                className="flex-1 px-3.5 py-2 bg-[#11151E] border border-[#242B3A] rounded-lg text-xs text-white font-myanmar focus:outline-none focus:border-[#3B82F6]"
+                className="studio-input flex-1 px-3 py-2 text-xs font-myanmar"
               />
               <button
                 type="submit"
                 disabled={!promptInput.trim()}
-                className="px-4 py-2 bg-[#3B82F6] hover:bg-[#2563EB] disabled:opacity-40 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 cursor-pointer transition-colors"
+                className="studio-btn-primary px-4 py-2 text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
               >
-                <Send className="w-3.5 h-3.5" />
-                <span>Send to Live</span>
+                <Send className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <span>Send</span>
               </button>
             </form>
           </div>

@@ -42,40 +42,42 @@ export const GlobalExportToast: React.FC<GlobalExportToastProps> = ({
     <div
       role="status"
       aria-live="polite"
-      className="fixed bottom-3 sm:bottom-5 left-3 right-3 sm:left-auto sm:right-5 z-50 sm:w-full sm:max-w-md border border-[#2B3548] bg-[#11151E]/95 backdrop-blur-md rounded-xl shadow-2xl overflow-hidden transition-all duration-200"
+      className={`fixed bottom-3 sm:bottom-5 left-3 right-3 sm:left-auto sm:right-5 z-50 sm:w-full sm:max-w-md border border-[#2C2F34] border-l-[3px] ${
+        progressPercent >= 100 ? 'border-l-[#3FB37F]' : 'border-l-[#E8833A]'
+      } bg-[#17181B] rounded-[8px] shadow-[0_12px_32px_rgba(0,0,0,0.55)] overflow-hidden transition-all duration-200`}
     >
-      {/* Top Progress Bar Strip */}
-      <div className="h-1 w-full bg-[#19202E] overflow-hidden">
+      {/* Thin Progress Bar */}
+      <div className="h-0.5 w-full bg-[#26292D] overflow-hidden">
         <div
           className={`h-full transition-all duration-200 ${
-            progressPercent >= 100 ? 'bg-[#10B981]' : 'bg-[#3B82F6]'
+            progressPercent >= 100 ? 'bg-[#3FB37F]' : 'bg-[#E8833A]'
           }`}
           style={{ width: `${Math.min(100, Math.max(4, progressPercent))}%` }}
         />
       </div>
 
-      <div className="p-4 space-y-3">
+      <div className="p-3.5 space-y-2.5">
         {/* Header Row */}
         <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-start gap-2.5 min-w-0">
             {isGenerating ? (
-              <Loader2 className="w-4 h-4 text-[#60A5FA] animate-spin shrink-0 mt-0.5" />
+              <Loader2 className="w-4 h-4 text-[#E8833A] animate-spin shrink-0 mt-0.5" strokeWidth={1.75} />
             ) : (
-              <CheckCircle2 className="w-4 h-4 text-[#4ADE80] shrink-0 mt-0.5" />
+              <CheckCircle2 className="w-4 h-4 text-[#3FB37F] shrink-0 mt-0.5" strokeWidth={1.75} />
             )}
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h4 className="text-xs font-bold text-white">
+                <h4 className="text-xs font-semibold text-[#E8E9EB]">
                   {isGenerating
-                    ? 'Generating Project Export Package...'
-                    : 'Project Export Package Generated'}
+                    ? 'Exporting package...'
+                    : 'Export package ready'}
                 </h4>
-                <span className="text-[11px] font-mono-tabular text-[#60A5FA]">
-                  ⌘E · {progressPercent}%
+                <span className="text-[11px] font-mono-tabular text-[#6B7079]">
+                  {progressPercent}%
                 </span>
               </div>
-              <p className="text-xs text-[#94A3B8] font-myanmar truncate max-w-[290px]">
-                {project.englishTitle} — {project.myanmarTitle}
+              <p className="text-xs text-[#9A9EA6] font-myanmar truncate max-w-[290px]">
+                {project.englishTitle} · {project.myanmarTitle}
               </p>
             </div>
           </div>
@@ -83,66 +85,65 @@ export const GlobalExportToast: React.FC<GlobalExportToastProps> = ({
           <button
             onClick={onDismiss}
             aria-label="Close export notification"
-            className="text-[#64748B] hover:text-white transition-colors cursor-pointer p-0.5"
+            className="text-[#6B7079] hover:text-[#E8E9EB] transition-colors cursor-pointer p-0.5"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" strokeWidth={1.75} />
           </button>
         </div>
 
-        {/* Live Stage Telemetry */}
-        <div className="bg-[#0B0E14] border border-[#1E2430] rounded-lg px-3 py-2 space-y-1.5">
+        {/* File Checklist */}
+        <div className="bg-[#0F1012] border border-[#2C2F34] rounded-[6px] px-3 py-2 space-y-1.5">
           <div className="flex items-center justify-between text-[11px] font-mono-tabular">
-            <span className="text-[#CBD5E1] truncate">{currentStageLabel}</span>
-            <span className="text-[#60A5FA] shrink-0 ml-2">
+            <span className="text-[#9A9EA6] truncate">{currentStageLabel}</span>
+            <span className="text-[#6B7079] shrink-0 ml-2">
               {project.units.length} units · {project.overlays.outputRatio}
             </span>
           </div>
 
-          {/* Generated File Checklist */}
           {completedFiles.length > 0 && (
-            <div className="pt-1 border-t border-[#181E29] grid grid-cols-1 gap-1">
+            <div className="pt-1 border-t border-[#2C2F34] grid grid-cols-1 gap-1">
               {completedFiles.map((fileName) => (
                 <div
                   key={fileName}
-                  className="flex items-center justify-between text-[11px] font-mono-tabular text-[#94A3B8]"
+                  className="flex items-center justify-between text-[11px] font-mono-tabular text-[#9A9EA6]"
                 >
-                  <span className="flex items-center gap-1.5 truncate text-[#E2E8F0]">
-                    <CheckCircle2 className="w-3 h-3 text-[#4ADE80] shrink-0" />
+                  <span className="flex items-center gap-1.5 truncate text-[#E8E9EB]">
+                    <CheckCircle2 className="w-3 h-3 text-[#3FB37F] shrink-0" strokeWidth={1.75} />
                     <span className="truncate">{fileName}</span>
                   </span>
-                  <span className="text-[10px] text-[#4ADE80] shrink-0">READY</span>
+                  <span className="text-[10px] text-[#3FB37F] shrink-0">Ready</span>
                 </div>
               ))}
             </div>
           )}
         </div>
 
-        {/* Quick Actions when generation finishes */}
+        {/* Actions */}
         {!isGenerating && (
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
               <button
                 onClick={onDownloadBundleAgain}
-                className="px-2.5 py-1.5 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] rounded-lg text-[11px] font-medium text-[#E2E8F0] flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="studio-btn-secondary px-2.5 py-1 text-[11px] flex items-center gap-1.5 cursor-pointer"
               >
-                <Download className="w-3 h-3 text-[#60A5FA]" />
-                <span>Save Bundle (.json)</span>
+                <Download className="w-3 h-3 text-[#9A9EA6]" strokeWidth={1.75} />
+                <span>Save JSON</span>
               </button>
               <button
                 onClick={onDownloadMyanmarSrt}
-                className="px-2.5 py-1.5 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] rounded-lg text-[11px] font-medium text-[#E2E8F0] flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="studio-btn-secondary px-2.5 py-1 text-[11px] flex items-center gap-1.5 cursor-pointer"
               >
-                <FileText className="w-3 h-3 text-[#60A5FA]" />
-                <span>Save .SRT</span>
+                <FileText className="w-3 h-3 text-[#9A9EA6]" strokeWidth={1.75} />
+                <span>Save SRT</span>
               </button>
             </div>
 
             <button
               onClick={onOpenFinalVideoModal}
-              className="px-3 py-1.5 bg-[#3B82F6] hover:bg-[#2563EB] rounded-lg text-[11px] font-semibold text-white flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="studio-btn-primary px-3 py-1 text-[11px] flex items-center gap-1.5 cursor-pointer"
             >
-              <Film className="w-3 h-3" />
-              <span>Render Video (.webm)</span>
+              <Film className="w-3 h-3" strokeWidth={1.75} />
+              <span>Render video</span>
             </button>
           </div>
         )}

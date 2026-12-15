@@ -16,7 +16,6 @@ import {
   Pause,
   Play,
   Plus,
-  Sparkles,
   Square,
   Trash2,
 } from 'lucide-react';
@@ -952,60 +951,51 @@ export const EpisodeSeriesPanel: React.FC<EpisodeSeriesPanelProps> = ({
   const storyboardedCount = episodes.filter((ep) => ep.units.length > 0).length;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 text-[13px]">
       {!activeSeries ? (
-        <div className="border border-[#1E2430] bg-[#11151E] rounded-xl p-6 sm:p-10 text-center space-y-4">
-          <div className="w-12 h-12 rounded-xl bg-[#162033] border border-[#2B3B55] flex items-center justify-center text-[#60A5FA] mx-auto">
-            <Layers className="w-6 h-6" />
-          </div>
-          <div className="space-y-1.5 max-w-lg mx-auto">
-            <h2 className="text-lg font-bold text-white font-myanmar">
-              No Episode Series Yet · အပိုင်းခွဲ ဇာတ်လမ်းတွဲ မရှိသေးပါ
-            </h2>
-            <p className="text-xs sm:text-sm text-[#94A3B8] font-myanmar">
-              Upload a PDF / DOCX / EPUB / TXT novel or paste a long story in Story Input, then click &quot;Split into episodes&quot; to generate consecutive episodes with a shared Story Bible.
-            </p>
-          </div>
+        <div className="studio-panel p-8 text-center space-y-3">
+          <Layers className="w-5 h-5 text-[#6B7079] mx-auto" strokeWidth={1.75} />
+          <p className="text-xs text-[#9A9EA6]">
+            No episode series created yet. Upload a story and split it into episodes to get started.
+          </p>
           <button
             type="button"
             onClick={onSwitchToInputTab}
-            className="px-4 py-2.5 bg-[#3B82F6] hover:bg-[#2563EB] text-white text-xs font-semibold rounded-lg inline-flex items-center gap-2 cursor-pointer font-myanmar"
+            className="studio-btn-primary px-3.5 py-1.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <BookOpen className="w-4 h-4" />
-            <span>Go to Story Input &amp; Split Episodes · စာအုပ်ထည့်သွင်းရန်</span>
+            <BookOpen className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <span>Open source editor</span>
           </button>
         </div>
       ) : (
         <>
-          {/* Series Header & Queue Control Bar */}
-          <section className="border border-[#1E2430] bg-[#11151E] rounded-xl p-4 sm:p-5 space-y-4">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div className="space-y-1.5 min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="px-2 py-0.5 rounded bg-[#162338] border border-[#2C4266] text-[11px] font-mono-tabular text-[#93C5FD]">
-                    SERIES · {episodes.length} EPISODES
-                  </span>
-                  <span className="text-xs text-[#94A3B8] font-mono-tabular">
-                    {activeSeries.minutesPerEpisode} min/ep · {activeSeries.outputRatio} ·{' '}
-                    {activeSeries.voicePersona.includes('Nilar') ? 'Nilar (F)' : 'Thiha (M)'}
-                  </span>
-                  {activeSeries.sourcePageCount ? (
-                    <span className="text-xs text-[#64748B] font-mono-tabular">
-                      · {activeSeries.sourcePageCount} pages ·{' '}
-                      {(activeSeries.sourceCharCount || 0).toLocaleString()} chars
-                    </span>
-                  ) : null}
+          {/* Series Header & Toolbar */}
+          <section className="studio-panel p-4 space-y-3">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="space-y-1 min-w-0">
+                <div className="flex flex-wrap items-baseline gap-2">
+                  <h2 className="text-[16px] font-semibold text-[#E8E9EB] font-myanmar truncate">
+                    {activeSeries.titleEn || activeSeries.titleMm}
+                  </h2>
+                  {activeSeries.titleMm &&
+                    activeSeries.titleMm !== activeSeries.titleEn && (
+                      <span className="text-xs text-[#6B7079] font-myanmar truncate">
+                        {activeSeries.titleMm}
+                      </span>
+                    )}
                 </div>
 
-                <h2 className="text-lg sm:text-xl font-bold text-white font-myanmar truncate">
-                  {activeSeries.titleMm || activeSeries.titleEn}
-                </h2>
-                {activeSeries.titleEn &&
-                  activeSeries.titleEn !== activeSeries.titleMm && (
-                    <div className="text-xs text-[#94A3B8] truncate">
-                      {activeSeries.titleEn}
-                    </div>
-                  )}
+                <div className="text-xs text-[#9A9EA6] font-mono-tabular">
+                  {episodes.length} episodes · {activeSeries.minutesPerEpisode} min each ·{' '}
+                  {activeSeries.outputRatio} ·{' '}
+                  {activeSeries.voicePersona.includes('Nilar') ? 'Nilar' : 'Thiha'}
+                  {activeSeries.sourcePageCount
+                    ? ` · ${activeSeries.sourcePageCount} pages`
+                    : ''}
+                  {activeSeries.sourceCharCount
+                    ? ` · ${activeSeries.sourceCharCount.toLocaleString()} chars`
+                    : ''}
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -1013,7 +1003,8 @@ export const EpisodeSeriesPanel: React.FC<EpisodeSeriesPanelProps> = ({
                   <select
                     value={activeSeries.id}
                     onChange={(e) => onSelectSeries(e.target.value)}
-                    className="px-3 py-2 bg-[#0B0E14] border border-[#242B3A] rounded-lg text-xs text-white max-w-[220px]"
+                    className="studio-select max-w-[200px]"
+                    aria-label="Select series"
                   >
                     {seriesList.map((s) => (
                       <option key={s.id} value={s.id}>
@@ -1023,18 +1014,28 @@ export const EpisodeSeriesPanel: React.FC<EpisodeSeriesPanelProps> = ({
                   </select>
                 )}
 
-                <select
-                  value={exportResolution}
-                  onChange={(e) =>
-                    setExportResolution(e.target.value as ExportResolution)
-                  }
-                  disabled={renderQueueState.running}
-                  aria-label="Series Export Resolution"
-                  className="px-2.5 py-2 bg-[#0B0E14] border border-[#242B3A] rounded-lg text-xs text-white font-mono-tabular"
+                {/* 1080p / 720p segmented control */}
+                <div
+                  role="group"
+                  aria-label="Series export resolution"
+                  className="inline-flex items-center bg-[#0F1012] border border-[#2C2F34] rounded-[6px] p-0.5"
                 >
-                  <option value="1080p">1080p MP4</option>
-                  <option value="720p">720p MP4</option>
-                </select>
+                  {(['1080p', '720p'] as ExportResolution[]).map((res) => (
+                    <button
+                      key={res}
+                      type="button"
+                      disabled={renderQueueState.running}
+                      onClick={() => setExportResolution(res)}
+                      className={`px-2.5 py-1 rounded-[4px] text-xs font-mono-tabular cursor-pointer disabled:opacity-50 transition-colors ${
+                        exportResolution === res
+                          ? 'bg-[#E8833A] text-[#120E0B] font-semibold'
+                          : 'text-[#9A9EA6] hover:text-[#E8E9EB]'
+                      }`}
+                    >
+                      {res}
+                    </button>
+                  ))}
+                </div>
 
                 <button
                   type="button"
@@ -1042,12 +1043,12 @@ export const EpisodeSeriesPanel: React.FC<EpisodeSeriesPanelProps> = ({
                   disabled={
                     batchStoryboardState.running || renderQueueState.running
                   }
-                  className="px-3.5 py-2 bg-[#1E293B] hover:bg-[#28354C] disabled:opacity-50 border border-[#3B82F6]/40 text-[#93C5FD] text-xs font-semibold rounded-lg flex items-center gap-1.5 cursor-pointer"
+                  className="studio-btn-secondary px-3 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   {batchStoryboardState.running ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#E8833A]" strokeWidth={1.75} />
                   ) : (
-                    <Sparkles className="w-3.5 h-3.5" />
+                    <Film className="w-3.5 h-3.5 text-[#E8833A]" strokeWidth={1.75} />
                   )}
                   <span>
                     Generate all storyboards ({storyboardedCount}/{episodes.length})
@@ -1060,15 +1061,15 @@ export const EpisodeSeriesPanel: React.FC<EpisodeSeriesPanelProps> = ({
                   disabled={
                     renderQueueState.running || batchStoryboardState.running
                   }
-                  className="px-3.5 py-2 bg-[#16A34A] hover:bg-[#15803D] disabled:opacity-50 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 cursor-pointer"
+                  className="studio-btn-secondary px-3 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   {renderQueueState.running ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#3FB37F]" strokeWidth={1.75} />
                   ) : (
-                    <Film className="w-3.5 h-3.5" />
+                    <Film className="w-3.5 h-3.5 text-[#3FB37F]" strokeWidth={1.75} />
                   )}
                   <span>
-                    Render all episodes ({renderedCount}/{episodes.length})
+                    Render all ({renderedCount}/{episodes.length})
                   </span>
                 </button>
 
@@ -1076,23 +1077,23 @@ export const EpisodeSeriesPanel: React.FC<EpisodeSeriesPanelProps> = ({
                   type="button"
                   onClick={handleDownloadAllZip}
                   disabled={renderedCount === 0 || isZippingAll}
-                  className="px-3.5 py-2 bg-[#1D4ED8] hover:bg-[#2563EB] disabled:opacity-40 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 cursor-pointer"
+                  className="studio-btn-primary px-3 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
                 >
                   {isZippingAll ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.75} />
                   ) : (
-                    <FolderArchive className="w-3.5 h-3.5" />
+                    <FolderArchive className="w-3.5 h-3.5" strokeWidth={1.75} />
                   )}
-                  <span>Download all (ZIP)</span>
+                  <span>Download all ZIP</span>
                 </button>
               </div>
             </div>
 
             {/* Batch Storyboard Progress */}
             {(batchStoryboardState.running || batchStoryboardState.stage) && (
-              <div className="p-3 rounded-lg bg-[#0B0E14] border border-[#1E2430] space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#93C5FD]">
-                  <span>{batchStoryboardState.stage}</span>
+              <div className="p-2.5 rounded-[6px] bg-[#0F1012] border border-[#2C2F34] space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#9A9EA6]">
+                  <span className="text-[#E8833A]">{batchStoryboardState.stage}</span>
                   <div className="flex items-center gap-2 font-mono-tabular">
                     <span>
                       {batchStoryboardState.done}/{batchStoryboardState.total}
@@ -1103,7 +1104,7 @@ export const EpisodeSeriesPanel: React.FC<EpisodeSeriesPanelProps> = ({
                         onClick={() => {
                           cancelBatchRef.current = true;
                         }}
-                        className="px-2 py-0.5 bg-[#3B1D24] hover:bg-[#52242E] text-[#FCA5A5] rounded text-[11px] cursor-pointer"
+                        className="studio-btn-secondary px-2 py-0.5 text-[11px] text-[#E5534B] cursor-pointer"
                       >
                         Cancel
                       </button>
@@ -1111,7 +1112,7 @@ export const EpisodeSeriesPanel: React.FC<EpisodeSeriesPanelProps> = ({
                   </div>
                 </div>
                 {batchStoryboardState.total > 0 && (
-                  <div className="w-full h-1.5 bg-[#161C28] rounded-full overflow-hidden">
+                  <div className="w-full h-1 bg-[#26292D] rounded-full overflow-hidden">
                     <div
                       style={{
                         width: `${Math.round(
@@ -1120,7 +1121,7 @@ export const EpisodeSeriesPanel: React.FC<EpisodeSeriesPanelProps> = ({
                             100
                         )}%`,
                       }}
-                      className="h-full bg-[#3B82F6] transition-all"
+                      className="h-full bg-[#E8833A] transition-all"
                     />
                   </div>
                 )}
@@ -1129,9 +1130,9 @@ export const EpisodeSeriesPanel: React.FC<EpisodeSeriesPanelProps> = ({
 
             {/* Sequential Render Queue Progress + Pause / Resume / Cancel */}
             {(renderQueueState.running || renderQueueState.stage) && (
-              <div className="p-3.5 rounded-lg bg-[#0B0E14] border border-[#233247] space-y-2">
+              <div className="p-3 rounded-[6px] bg-[#0F1012] border border-[#2C2F34] space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="text-[#4ADE80] font-medium truncate">
+                  <div className="text-[#E8E9EB] font-medium truncate">
                     {renderQueueState.paused
                       ? `Paused at Episode ${renderQueueState.currentEpNum}/${renderQueueState.totalCount}`
                       : renderQueueState.stage}
@@ -1139,11 +1140,11 @@ export const EpisodeSeriesPanel: React.FC<EpisodeSeriesPanelProps> = ({
 
                   <div className="flex items-center gap-2 shrink-0">
                     {renderQueueState.etaText && (
-                      <span className="text-[11px] text-[#94A3B8] font-mono-tabular">
+                      <span className="text-[11px] text-[#6B7079] font-mono-tabular">
                         {renderQueueState.etaText}
                       </span>
                     )}
-                    <span className="text-[11px] font-mono-tabular text-white">
+                    <span className="text-[11px] font-mono-tabular text-[#E8E9EB]">
                       {renderQueueState.percent}%
                     </span>
 
@@ -1159,16 +1160,16 @@ export const EpisodeSeriesPanel: React.FC<EpisodeSeriesPanelProps> = ({
                               paused: nextPaused,
                             }));
                           }}
-                          className="px-2.5 py-1 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] text-xs text-white rounded flex items-center gap-1 cursor-pointer"
+                          className="studio-btn-secondary px-2 py-1 text-xs flex items-center gap-1 cursor-pointer"
                         >
                           {renderQueueState.paused ? (
                             <>
-                              <Play className="w-3 h-3 text-[#4ADE80]" />
+                              <Play className="w-3 h-3 text-[#3FB37F]" />
                               <span>Resume</span>
                             </>
                           ) : (
                             <>
-                              <Pause className="w-3 h-3 text-[#FBBF24]" />
+                              <Pause className="w-3 h-3 text-[#D9A23A]" />
                               <span>Pause</span>
                             </>
                           )}
@@ -1180,7 +1181,7 @@ export const EpisodeSeriesPanel: React.FC<EpisodeSeriesPanelProps> = ({
                             cancelQueueRef.current = true;
                             pauseQueueRef.current = false;
                           }}
-                          className="px-2.5 py-1 bg-[#3B1D24] hover:bg-[#52242E] border border-[#7F2D3B] text-xs text-[#FCA5A5] rounded flex items-center gap-1 cursor-pointer"
+                          className="studio-btn-secondary px-2 py-1 text-xs text-[#E5534B] flex items-center gap-1 cursor-pointer"
                         >
                           <Square className="w-3 h-3" />
                           <span>Cancel</span>
@@ -1190,11 +1191,11 @@ export const EpisodeSeriesPanel: React.FC<EpisodeSeriesPanelProps> = ({
                   </div>
                 </div>
 
-                <div className="w-full h-2 bg-[#161C28] rounded-full overflow-hidden">
+                <div className="w-full h-1 bg-[#26292D] rounded-full overflow-hidden">
                   <div
                     style={{ width: `${renderQueueState.percent}%` }}
                     className={`h-full transition-all duration-200 ${
-                      renderQueueState.paused ? 'bg-[#FBBF24]' : 'bg-[#16A34A]'
+                      renderQueueState.paused ? 'bg-[#D9A23A]' : 'bg-[#E8833A]'
                     }`}
                   />
                 </div>
@@ -1202,38 +1203,37 @@ export const EpisodeSeriesPanel: React.FC<EpisodeSeriesPanelProps> = ({
             )}
           </section>
 
-          {/* Shared Story Bible (ONE Bible shared across all episodes) */}
-          <section className="border border-[#1E2430] bg-[#11151E] rounded-xl p-4 space-y-3">
+          {/* Shared Story Bible (Collapsible Panel) */}
+          <section className="studio-panel overflow-hidden">
             <button
               type="button"
               onClick={() => setBibleExpanded((prev) => !prev)}
-              className="w-full flex items-center justify-between gap-3 text-left cursor-pointer"
+              className="w-full px-4 py-2.5 bg-[#1F2125] flex items-center justify-between gap-3 text-left cursor-pointer"
             >
-              <div>
-                <div className="text-sm font-bold text-white flex items-center gap-2">
-                  <span>Shared Series Story Bible</span>
-                  <span className="px-2 py-0.5 rounded bg-[#162033] text-[#93C5FD] text-[11px] font-mono-tabular">
-                    {bibleDraft.characters.length} characters · shared across all{' '}
-                    {episodes.length} episodes
-                  </span>
-                </div>
-                <div className="text-xs text-[#94A3B8]">
-                  One consistent visual style and character sheet locked across Episode 1 through Episode {episodes.length}.
-                </div>
+              <div className="flex items-center gap-2 min-w-0">
+                {bibleExpanded ? (
+                  <ChevronUp className="w-4 h-4 text-[#9A9EA6] shrink-0" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 text-[#9A9EA6] shrink-0" />
+                )}
+                <span className="text-xs font-semibold text-[#E8E9EB]">
+                  Shared story bible
+                </span>
+                <span className="text-[11px] font-mono-tabular text-[#6B7079] truncate">
+                  {bibleDraft.characters.length} characters · shared across {episodes.length} episodes
+                </span>
               </div>
-              {bibleExpanded ? (
-                <ChevronUp className="w-4 h-4 text-[#94A3B8]" />
-              ) : (
-                <ChevronDown className="w-4 h-4 text-[#94A3B8]" />
-              )}
+              <span className="text-[11px] text-[#6B7079] hidden sm:inline">
+                {bibleExpanded ? 'Hide' : 'Edit characters & style'}
+              </span>
             </button>
 
             {bibleExpanded && (
-              <div className="pt-3 border-t border-[#1E2430] space-y-3">
+              <div className="p-4 border-t border-[#2C2F34] space-y-3">
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <div className="md:col-span-2">
-                    <label className="block text-[11px] text-[#94A3B8] mb-1">
-                      Global Visual Style Line
+                    <label className="block text-[11px] text-[#9A9EA6] mb-1">
+                      Global visual style line
                     </label>
                     <input
                       type="text"
@@ -1244,12 +1244,12 @@ export const EpisodeSeriesPanel: React.FC<EpisodeSeriesPanelProps> = ({
                           globalStyleLine: e.target.value,
                         }))
                       }
-                      className="w-full px-3 py-2 bg-[#0B0E14] border border-[#242B3A] rounded-lg text-xs text-white"
+                      className="studio-input"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] text-[#94A3B8] mb-1">
-                      Era / Atmosphere
+                    <label className="block text-[11px] text-[#9A9EA6] mb-1">
+                      Era / atmosphere
                     </label>
                     <input
                       type="text"
@@ -1257,14 +1257,14 @@ export const EpisodeSeriesPanel: React.FC<EpisodeSeriesPanelProps> = ({
                       onChange={(e) =>
                         setBibleDraft((prev) => ({ ...prev, era: e.target.value }))
                       }
-                      className="w-full px-3 py-2 bg-[#0B0E14] border border-[#242B3A] rounded-lg text-xs text-white"
+                      className="studio-input"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-[11px] text-[#94A3B8] mb-1">
-                    Shared Locations (comma-separated)
+                  <label className="block text-[11px] text-[#9A9EA6] mb-1">
+                    Shared locations (comma-separated)
                   </label>
                   <input
                     type="text"
@@ -1278,7 +1278,7 @@ export const EpisodeSeriesPanel: React.FC<EpisodeSeriesPanelProps> = ({
                           .filter(Boolean),
                       }))
                     }
-                    className="w-full px-3 py-2 bg-[#0B0E14] border border-[#242B3A] rounded-lg text-xs text-white"
+                    className="studio-input"
                   />
                 </div>
 
@@ -1286,7 +1286,7 @@ export const EpisodeSeriesPanel: React.FC<EpisodeSeriesPanelProps> = ({
                   {bibleDraft.characters.map((ch, idx) => (
                     <div
                       key={ch.id}
-                      className="p-2.5 bg-[#0B0E14] border border-[#1E2430] rounded-lg space-y-1.5"
+                      className="p-2.5 bg-[#0F1012] border border-[#2C2F34] rounded-[6px] space-y-1.5"
                     >
                       <div className="flex items-center gap-1.5">
                         <input
@@ -1301,7 +1301,7 @@ export const EpisodeSeriesPanel: React.FC<EpisodeSeriesPanelProps> = ({
                               ),
                             }));
                           }}
-                          className="flex-1 px-2 py-1 bg-[#11151E] border border-[#242B3A] rounded text-xs font-semibold text-white"
+                          className="studio-input py-1 px-2 text-xs font-semibold flex-1"
                         />
                         <input
                           type="text"
@@ -1315,7 +1315,7 @@ export const EpisodeSeriesPanel: React.FC<EpisodeSeriesPanelProps> = ({
                               ),
                             }));
                           }}
-                          className="w-16 px-2 py-1 bg-[#11151E] border border-[#242B3A] rounded text-xs text-[#93C5FD]"
+                          className="studio-input py-1 px-2 text-xs text-[#E8833A] w-16"
                         />
                         <button
                           type="button"
@@ -1327,7 +1327,8 @@ export const EpisodeSeriesPanel: React.FC<EpisodeSeriesPanelProps> = ({
                               ),
                             }))
                           }
-                          className="text-[#64748B] hover:text-[#F87171] cursor-pointer"
+                          className="text-[#6B7079] hover:text-[#E5534B] cursor-pointer p-1"
+                          aria-label="Remove character"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -1344,7 +1345,7 @@ export const EpisodeSeriesPanel: React.FC<EpisodeSeriesPanelProps> = ({
                             ),
                           }));
                         }}
-                        className="w-full p-2 bg-[#11151E] border border-[#242B3A] rounded text-xs text-[#CBD5E1]"
+                        className="studio-input py-1.5 px-2 text-xs text-[#9A9EA6]"
                       />
                     </div>
                   ))}
@@ -1368,28 +1369,29 @@ export const EpisodeSeriesPanel: React.FC<EpisodeSeriesPanelProps> = ({
                         ],
                       }))
                     }
-                    className="px-3 py-1.5 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] text-xs text-white rounded-lg flex items-center gap-1 cursor-pointer"
+                    className="studio-btn-secondary px-2.5 py-1 text-xs flex items-center gap-1 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>Add Character</span>
+                    <span>Add character</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => handleSyncSharedBible(bibleDraft)}
-                    className="px-3 py-1.5 bg-[#1E293B] hover:bg-[#28354C] border border-[#3B82F6]/40 text-xs font-semibold text-[#60A5FA] rounded-lg cursor-pointer"
+                    className="studio-btn-secondary px-2.5 py-1 text-xs text-[#E8833A] cursor-pointer"
                   >
-                    Save &amp; Sync Story Bible to All Episodes
+                    Sync story bible to episodes
                   </button>
                 </div>
               </div>
             )}
           </section>
 
-          {/* Episode Cards */}
-          <section className="space-y-4">
+          {/* Horizontal Episode Row Cards */}
+          <section className="space-y-2.5">
             {episodes.map((ep, idx) => {
               const epNum = ep.episodeNumber || idx + 1;
+              const epCode = `EP ${String(epNum).padStart(2, '0')}`;
               const mmEpLabel = `အပိုင်း (${mmNumber(epNum)})`;
               const hasStoryboard = ep.units.length > 0;
               const ttsDoneCount = ep.units.filter((u) =>
@@ -1412,94 +1414,115 @@ export const EpisodeSeriesPanel: React.FC<EpisodeSeriesPanelProps> = ({
               return (
                 <article
                   key={ep.id}
-                  className="border border-[#1E2430] bg-[#11151E] rounded-xl p-4 sm:p-5 space-y-4"
+                  className="studio-panel p-4 space-y-3"
                 >
-                  <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
-                    <div className="space-y-2 flex-1 min-w-0">
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                    {/* Left: Badge, Titles, Summary, 3-step Dot Pipeline */}
+                    <div className="space-y-1.5 flex-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="px-2.5 py-0.5 rounded bg-[#162338] border border-[#2C4266] text-xs font-bold text-[#93C5FD] font-myanmar">
-                          {mmEpLabel}
-                        </span>
-                        <span className="text-[11px] font-mono-tabular text-[#64748B]">
-                          {targetFileName}
+                        <span className="studio-badge bg-[#1F2125] border-[#2C2F34] text-[#E8E9EB] font-mono-tabular font-myanmar">
+                          {epCode} · {mmEpLabel}
                         </span>
                         {hasStoryboard && (
-                          <span className="text-[11px] font-mono-tabular text-[#94A3B8]">
-                            · {ep.units.length} scenes · {formatShortTime(estDurSec)}
+                          <span className="text-[11px] font-mono-tabular text-[#6B7079]">
+                            {ep.units.length} scenes · {formatShortTime(estDurSec)}
                           </span>
                         )}
+                        <span
+                          title={targetFileName}
+                          className="text-[11px] font-mono-tabular text-[#6B7079] truncate max-w-[260px]"
+                        >
+                          {targetFileName}
+                        </span>
                       </div>
 
-                      <h3 className="text-base font-bold text-white font-myanmar">
-                        {ep.myanmarTitle || ep.englishTitle}
-                      </h3>
-                      {ep.englishTitle &&
-                        ep.englishTitle !== ep.myanmarTitle && (
-                          <div className="text-xs text-[#CBD5E1]">
-                            {ep.englishTitle}
-                          </div>
-                        )}
+                      <div className="flex flex-wrap items-baseline gap-2">
+                        <h3 className="text-sm font-semibold text-[#E8E9EB] font-myanmar">
+                          {ep.englishTitle || ep.myanmarTitle}
+                        </h3>
+                        {ep.myanmarTitle &&
+                          ep.myanmarTitle !== ep.englishTitle && (
+                            <span className="text-xs text-[#6B7079] font-myanmar">
+                              {ep.myanmarTitle}
+                            </span>
+                          )}
+                      </div>
+
                       {ep.episodeSummary && (
-                        <p className="text-xs text-[#94A3B8] font-myanmar">
+                        <p className="text-xs text-[#9A9EA6] font-myanmar line-clamp-1">
                           {ep.episodeSummary}
                         </p>
                       )}
 
-                      {/* Pipeline Status: Storyboard -> TTS -> Rendered */}
-                      <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] font-mono-tabular">
-                        <span
-                          className={`px-2 py-0.5 rounded border inline-flex items-center gap-1 ${
-                            hasStoryboard
-                              ? 'bg-[#0F241B] border-[#16A34A]/50 text-[#4ADE80]'
-                              : 'bg-[#0B0E14] border-[#242B3A] text-[#64748B]'
-                          }`}
-                        >
-                          {hasStoryboard && <CheckCircle2 className="w-3 h-3" />}
-                          Storyboard:{' '}
-                          {hasStoryboard ? `${ep.units.length} scenes` : 'Pending'}
+                      {/* 3-Step Pipeline Indicator: Storyboard -> Voice -> Render */}
+                      <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-[#9A9EA6]">
+                        <span className="inline-flex items-center gap-1.5">
+                          <span
+                            className={`w-2 h-2 rounded-full ${
+                              hasStoryboard
+                                ? 'bg-[#3FB37F]'
+                                : busyText
+                                ? 'bg-[#E8833A]'
+                                : 'bg-[#6B7079]'
+                            }`}
+                          />
+                          <span>
+                            Storyboard
+                            {hasStoryboard ? ` (${ep.units.length})` : ''}
+                          </span>
                         </span>
-                        <span className="text-[#475569]">→</span>
-                        <span
-                          className={`px-2 py-0.5 rounded border inline-flex items-center gap-1 ${
-                            hasAllTts
-                              ? 'bg-[#0F241B] border-[#16A34A]/50 text-[#4ADE80]'
-                              : ttsDoneCount > 0
-                              ? 'bg-[#231D11] border-[#D97706]/50 text-[#FBBF24]'
-                              : 'bg-[#0B0E14] border-[#242B3A] text-[#64748B]'
-                          }`}
-                        >
-                          {hasAllTts && <CheckCircle2 className="w-3 h-3" />}
-                          TTS:{' '}
-                          {hasStoryboard
-                            ? `${ttsDoneCount}/${ep.units.length}`
-                            : 'Pending'}
+
+                        <span className="text-[#6B7079]">→</span>
+
+                        <span className="inline-flex items-center gap-1.5">
+                          <span
+                            className={`w-2 h-2 rounded-full ${
+                              hasAllTts
+                                ? 'bg-[#3FB37F]'
+                                : ttsDoneCount > 0
+                                ? 'bg-[#E8833A]'
+                                : 'bg-[#6B7079]'
+                            }`}
+                          />
+                          <span>
+                            Voice
+                            {hasStoryboard
+                              ? ` (${ttsDoneCount}/${ep.units.length})`
+                              : ''}
+                          </span>
                         </span>
-                        <span className="text-[#475569]">→</span>
-                        <span
-                          className={`px-2 py-0.5 rounded border inline-flex items-center gap-1 ${
-                            savedRender
-                              ? 'bg-[#0F241B] border-[#16A34A]/50 text-[#4ADE80]'
-                              : 'bg-[#0B0E14] border-[#242B3A] text-[#64748B]'
-                          }`}
-                        >
-                          {savedRender && <CheckCircle2 className="w-3 h-3" />}
-                          Rendered:{' '}
-                          {savedRender
-                            ? `${(savedRender.size / 1048576).toFixed(1)} MB`
-                            : 'Pending'}
+
+                        <span className="text-[#6B7079]">→</span>
+
+                        <span className="inline-flex items-center gap-1.5">
+                          <span
+                            className={`w-2 h-2 rounded-full ${
+                              savedRender
+                                ? 'bg-[#3FB37F]'
+                                : busyText
+                                ? 'bg-[#E8833A]'
+                                : 'bg-[#6B7079]'
+                            }`}
+                          />
+                          <span>
+                            Render
+                            {savedRender
+                              ? ` (${(savedRender.size / 1048576).toFixed(1)} MB)`
+                              : ''}
+                          </span>
                         </span>
                       </div>
                     </div>
 
-                    {/* Episode Card Buttons */}
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {/* Right-aligned Actions */}
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                       <button
                         type="button"
                         onClick={() => void generateEpisodeStoryboard(ep)}
                         disabled={Boolean(busyText) || renderQueueState.running}
-                        className="px-3 py-2 bg-[#1E293B] hover:bg-[#28354C] disabled:opacity-50 border border-[#3B82F6]/40 text-[#93C5FD] text-xs font-semibold rounded-lg flex items-center gap-1.5 cursor-pointer"
+                        className="studio-btn-secondary px-2.5 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
                       >
-                        <Sparkles className="w-3.5 h-3.5" />
+                        <Film className="w-3.5 h-3.5 text-[#E8833A]" strokeWidth={1.75} />
                         <span>
                           {hasStoryboard
                             ? 'Regenerate storyboard'
@@ -1512,19 +1535,19 @@ export const EpisodeSeriesPanel: React.FC<EpisodeSeriesPanelProps> = ({
                           type="button"
                           onClick={() => void handleGenerateEpisodeAiImages(ep)}
                           disabled={Boolean(busyText) || renderQueueState.running}
-                          className="px-3 py-2 bg-[#19202E] hover:bg-[#232C3F] disabled:opacity-50 border border-[#2B3548] text-xs text-[#E7EAF0] rounded-lg flex items-center gap-1.5 cursor-pointer"
+                          className="studio-btn-secondary px-2.5 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
                         >
-                          <ImageIcon className="w-3.5 h-3.5 text-[#FBBF24]" />
-                          <span>AI Images</span>
+                          <ImageIcon className="w-3.5 h-3.5 text-[#9A9EA6]" strokeWidth={1.75} />
+                          <span>AI images</span>
                         </button>
                       )}
 
                       <button
                         type="button"
                         onClick={() => onOpenEpisodeInEditor(ep.id)}
-                        className="px-3 py-2 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] text-xs font-medium text-white rounded-lg flex items-center gap-1.5 cursor-pointer"
+                        className="studio-btn-secondary px-2.5 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer"
                       >
-                        <ExternalLink className="w-3.5 h-3.5 text-[#60A5FA]" />
+                        <ExternalLink className="w-3.5 h-3.5 text-[#9A9EA6]" strokeWidth={1.75} />
                         <span>Open</span>
                       </button>
 
@@ -1534,12 +1557,12 @@ export const EpisodeSeriesPanel: React.FC<EpisodeSeriesPanelProps> = ({
                           void renderSingleEpisode(ep).catch(() => {});
                         }}
                         disabled={Boolean(busyText) || renderQueueState.running}
-                        className="px-3.5 py-2 bg-[#16A34A] hover:bg-[#15803D] disabled:opacity-50 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 cursor-pointer"
+                        className="studio-btn-primary px-3 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
                       >
                         {busyText ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.75} />
                         ) : (
-                          <Download className="w-3.5 h-3.5" />
+                          <Download className="w-3.5 h-3.5" strokeWidth={1.75} />
                         )}
                         <span>Render</span>
                       </button>
@@ -1547,28 +1570,44 @@ export const EpisodeSeriesPanel: React.FC<EpisodeSeriesPanelProps> = ({
                   </div>
 
                   {busyText && (
-                    <div className="px-3 py-2 rounded-lg bg-[#0B0E14] border border-[#233247] text-xs text-[#93C5FD] font-mono-tabular flex items-center gap-2">
-                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    <div className="px-3 py-1.5 rounded-[6px] bg-[#0F1012] border border-[#2C2F34] border-l-[3px] border-l-[#E8833A] text-xs text-[#9A9EA6] font-mono-tabular flex items-center gap-2">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#E8833A] shrink-0" />
                       <span>{busyText}</span>
                     </div>
                   )}
 
                   {epError && (
-                    <div className="p-3 rounded-lg bg-[#3B1D24] border border-[#7F2D3B] text-xs text-[#FCA5A5] space-y-1">
-                      <div className="flex items-start gap-2">
-                        <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                        <span className="break-words">{epError.message}</span>
+                    <div className="px-3 py-2.5 rounded-[6px] bg-[#17181B] border border-[#2C2F34] border-l-[3px] border-l-[#E5534B] flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex items-start gap-2 min-w-0 flex-1">
+                        <AlertTriangle className="w-4 h-4 text-[#E5534B] shrink-0 mt-0.5" />
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="text-[#E8E9EB] font-medium">
+                            Episode generation paused
+                          </div>
+                          <div className="text-[#9A9EA6] break-words">
+                            {epError.message}
+                          </div>
+                        </div>
                       </div>
-                      {epError.rateLimitUrl && (
-                        <a
-                          href={epError.rateLimitUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-block underline text-[#93C5FD]"
+                      <div className="flex items-center gap-2 shrink-0">
+                        {epError.rateLimitUrl && (
+                          <a
+                            href={epError.rateLimitUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="studio-btn-secondary px-2.5 py-1 text-[11px]"
+                          >
+                            Quota info
+                          </a>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void generateEpisodeStoryboard(ep)}
+                          className="studio-btn-secondary px-2.5 py-1 text-[11px] cursor-pointer"
                         >
-                          Check Gemini Free Tier limits: {epError.rateLimitUrl} ↗
-                        </a>
-                      )}
+                          Retry
+                        </button>
+                      </div>
                     </div>
                   )}
 
@@ -1582,7 +1621,7 @@ export const EpisodeSeriesPanel: React.FC<EpisodeSeriesPanelProps> = ({
                       height={savedRender.height}
                       srtText={savedRender.srtText}
                       srtFileName={savedRender.srtFileName}
-                      title={`${mmEpLabel} Ready · ပြန်ကြည့်ရန်နှင့် ဒေါင်းလုဒ်လုပ်ရန်`}
+                      title={`${epCode} · ${mmEpLabel}`}
                     />
                   )}
                 </article>

@@ -3,7 +3,6 @@ import {
   X,
   Download,
   Film,
-  Sparkles,
   Play,
   CheckCircle2,
   Loader2,
@@ -1025,614 +1024,109 @@ export const VideoExportAndVeoModal: React.FC<VideoExportAndVeoModalProps> = ({
 
   if (!isOpen) return null;
 
+  const renderStepNum =
+    renderProgressPercent >= 80 ? 3 : renderProgressPercent >= 25 ? 2 : 1;
+  const previewThumbUrl =
+    project.units.find((u) => Boolean(u.imageUrl))?.imageUrl ||
+    project.thumbnailUrl ||
+    null;
+
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4">
-      <div className="w-full max-w-3xl border border-[#242B3A] bg-[#11151E] rounded-xl overflow-hidden shadow-2xl flex flex-col max-h-[94vh]">
-        {/* Top Modal Header & Mode Switcher */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-[#1E2430] bg-[#0D1118]">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              onClick={() => setActiveTab('export')}
-              className={`px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer ${
-                activeTab === 'export'
-                  ? 'bg-[#3B82F6] text-white'
-                  : 'bg-[#161C28] text-[#94A3B8] hover:text-white'
-              }`}
-            >
-              <Download className="w-3.5 h-3.5 shrink-0" />
-              <span>Final Video Export</span>
-            </button>
+    <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-2.5 sm:p-4 text-[13px]">
+      <div className="w-full max-w-3xl border border-[#2C2F34] bg-[#17181B] rounded-[8px] overflow-hidden shadow-[0_12px_32px_rgba(0,0,0,0.55)] flex flex-col max-h-[94vh]">
+        {/* Top Modal Header & Segmented Tab Switcher */}
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b border-[#2C2F34] bg-[#1F2125]">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="text-xs font-semibold text-[#E8E9EB] shrink-0">
+              Render queue
+            </span>
 
-            <button
-              onClick={() => setActiveTab('veo')}
-              className={`px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer ${
-                activeTab === 'veo'
-                  ? 'bg-[#3B82F6] text-white'
-                  : 'bg-[#161C28] text-[#94A3B8] hover:text-white'
-              }`}
+            <div
+              role="tablist"
+              aria-label="Export modal mode"
+              className="inline-flex items-center bg-[#0F1012] border border-[#2C2F34] rounded-[6px] p-0.5"
             >
-              <Video className="w-3.5 h-3.5 shrink-0" />
-              <span>Generate Video (Veo 3)</span>
-            </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'export'}
+                onClick={() => setActiveTab('export')}
+                className={`px-2.5 py-1 rounded-[4px] text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  activeTab === 'export'
+                    ? 'bg-[#E8833A] text-[#120E0B] font-semibold'
+                    : 'text-[#9A9EA6] hover:text-[#E8E9EB]'
+                }`}
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                <span>MP4 export</span>
+              </button>
 
-            <button
-              onClick={() => setActiveTab('analytics')}
-              className={`px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer ${
-                activeTab === 'analytics'
-                  ? 'bg-[#3B82F6] text-white'
-                  : 'bg-[#161C28] text-[#94A3B8] hover:text-white'
-              }`}
-            >
-              <BarChart3 className="w-3.5 h-3.5 shrink-0" />
-              <span>Analytics ({projectHistory.length})</span>
-            </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'veo'}
+                onClick={() => setActiveTab('veo')}
+                className={`px-2.5 py-1 rounded-[4px] text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  activeTab === 'veo'
+                    ? 'bg-[#E8833A] text-[#120E0B] font-semibold'
+                    : 'text-[#9A9EA6] hover:text-[#E8E9EB]'
+                }`}
+              >
+                <Video className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                <span>Veo clip</span>
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'analytics'}
+                onClick={() => setActiveTab('analytics')}
+                className={`px-2.5 py-1 rounded-[4px] text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  activeTab === 'analytics'
+                    ? 'bg-[#E8833A] text-[#120E0B] font-semibold'
+                    : 'text-[#9A9EA6] hover:text-[#E8E9EB]'
+                }`}
+              >
+                <BarChart3 className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                <span>History ({projectHistory.length})</span>
+              </button>
+            </div>
           </div>
 
           <button
+            type="button"
             onClick={onClose}
-            className="text-[#94A3B8] hover:text-white cursor-pointer ml-auto"
+            aria-label="Close modal"
+            className="text-[#9A9EA6] hover:text-[#E8E9EB] cursor-pointer p-1"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" strokeWidth={1.75} />
           </button>
         </div>
 
         {/* Modal Body */}
-        <div className="p-4 sm:p-6 space-y-5 sm:space-y-6 overflow-y-auto flex-1">
+        <div className="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1">
           {activeTab === 'export' ? (
-            /* TAB 1: FINAL PROJECT VIDEO RENDER, EXPORT & DOWNLOAD */
-            <div className="space-y-6">
-              <div className="space-y-1">
-                <div className="text-xs font-mono-tabular text-[#60A5FA]">
-                  edge_tts_smart_sync / final_mp4 (H.264 + AAC) ·{' '}
-                  {project.overlays.outputRatio}
-                </div>
-                <h2 className="text-lg font-bold text-white font-myanmar">
-                  {project.myanmarTitle} — Final MP4 Video Render & Export
-                </h2>
-                <p className="text-xs text-[#94A3B8]">
-                  Composites your real video footage, {project.units.length} Smart Sync units, Myanmar Title banner, Watermark Blur Boxes, Burmese Narrator voice, and burned-in Myanmar subtitles into a standard H.264 + AAC .mp4 download.
-                </p>
-              </div>
-
-              {/* YouTube Source Missing Local Video Prompt OR Attached Video Confirmation */}
-              {isYoutubeMissingMp4 ? (
-                <div className="p-4 rounded-xl bg-[#271C0B] border border-[#D97706]/60 space-y-3">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="flex items-start gap-2.5">
-                      <AlertTriangle className="w-5 h-5 text-[#FBBF24] shrink-0 mt-0.5" />
-                      <div className="space-y-1">
-                        <div className="text-xs sm:text-sm font-bold text-[#FDE68A]">
-                          Upload the MP4 of this video to render
-                        </div>
-                        <p className="text-[11px] text-[#FCD34D]/90 font-myanmar">
-                          ဤ YouTube Recap အတွက် ဗီဒီယိုဖိုင် (MP4/MOV/WEBM) ကို ပူးတွဲတင်ပေးပါ — ခွဲခြမ်းစိတ်ဖြာမှုကို အစမှ ပြန်လုပ်စရာမလိုဘဲ Burmese voice နှင့် စာတန်းထိုးများဖြင့် MP4 ထုတ်ပေးပါမည်။
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      {project.sourceYoutubeUrl && (
-                        <button
-                          type="button"
-                          onClick={handleRetryServerDownload}
-                          disabled={isRetryingServerDownload}
-                          className="px-3 py-2 bg-[#1E293B] hover:bg-[#28354C] disabled:opacity-50 border border-[#3B82F6]/50 text-xs font-semibold text-[#60A5FA] rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                        >
-                          {isRetryingServerDownload ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          ) : (
-                            <Download className="w-3.5 h-3.5" />
-                          )}
-                          <span>
-                            {isRetryingServerDownload
-                              ? `Downloading (${retryDownloadPercent}%)...`
-                              : 'Retry Server Download'}
-                          </span>
-                        </button>
-                      )}
-
-                      <label className="px-4 py-2 bg-[#D97706] hover:bg-[#B45309] text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
-                        <Upload className="w-3.5 h-3.5" />
-                        <span>Upload MP4 Video</span>
-                        <input
-                          type="file"
-                          accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
-                          onChange={handleAttachMp4FromExportModal}
-                          className="hidden"
-                        />
-                      </label>
-                    </div>
-                  </div>
-
-                  {isRetryingServerDownload && retryDownloadStage && (
-                    <div className="text-[11px] font-mono-tabular text-[#93C5FD] bg-[#0B0E14] border border-[#1E2430] rounded-lg px-3 py-2">
-                      {retryDownloadStage} ({retryDownloadPercent}%)
-                    </div>
-                  )}
-
-                  {project.sourceDownloadError && (
-                    <div className="p-2.5 rounded-lg bg-[#3B1D24] border border-[#7F2D3B] text-xs space-y-1">
-                      <div className="font-semibold text-[#FECACA]">
-                        Server Download Error: {project.sourceDownloadError}
-                      </div>
-                      {project.sourceDownloadErrorMm && (
-                        <div className="text-[11px] text-[#FCA5A5] font-myanmar">
-                          {project.sourceDownloadErrorMm}
-                        </div>
-                      )}
-                      {project.sourceDownloadErrorDetail && (
-                        <div className="text-[11px] font-mono-tabular text-[#FDA4AF]/90 bg-[#271117] border border-[#5C232D] rounded px-2 py-1 break-words">
-                          Detail: {project.sourceDownloadErrorDetail}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              ) : effectiveVideoUrl ? (
-                <div className="px-4 py-2.5 rounded-xl bg-[#0F241B] border border-[#16A34A]/50 flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="flex items-center gap-2 text-[#4ADE80] font-medium">
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    <span>
-                      Real source footage attached
-                      {localAttachedName
-                        ? `: ${localAttachedName}`
-                        : project.sourceVideoUrl === effectiveVideoUrl
-                        ? ' (Downloaded from YouTube on server · ready for MP4 render)'
-                        : ' (ready for MP4 render)'}
-                    </span>
-                  </div>
-                  <label className="text-[11px] text-[#94A3B8] hover:text-white underline cursor-pointer">
-                    Replace MP4
-                    <input
-                      type="file"
-                      accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
-                      onChange={handleAttachMp4FromExportModal}
-                      className="hidden"
-                    />
-                  </label>
-                </div>
-              ) : null}
-
-              {renderError && (
-                <div className="p-3 rounded-lg bg-[#3B1D24] border border-[#6E303D] text-xs text-[#FCA5A5] space-y-1">
-                  <div>{renderError}</div>
-                  {renderRateLimitUrl && (
-                    <a
-                      href={renderRateLimitUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-block font-semibold text-[#93C5FD] hover:text-white underline"
-                    >
-                      Check Gemini Free Tier Quota &amp; Limits: {renderRateLimitUrl} ↗
-                    </a>
-                  )}
-                </div>
-              )}
-
-              {/* Export Quality, Format, Subtitle, Branding & Audio Controls */}
-              <div className="space-y-4 border border-[#1E2430] bg-[#0B0E14] rounded-xl p-4">
-                {/* Pre-render Estimated Output Banner */}
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#181E2B]">
-                  <div className="text-xs font-semibold text-white">
-                    Broadcast Quality & Format Settings (30fps H.264 + AAC)
-                  </div>
-                  <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono-tabular">
-                    <span className="px-2 py-0.5 rounded bg-[#131C2E] border border-[#2B3B55] text-[#93C5FD]">
-                      Est. Duration: {formatShortTime(estimatedTotalDurationSec)}
-                    </span>
-                    <span className="px-2 py-0.5 rounded bg-[#0F241B] border border-[#16A34A]/40 text-[#4ADE80]">
-                      Est. MP4 Size: ~{estimatedFileSizeMb} MB
-                    </span>
-                  </div>
-                </div>
-
-                {/* Row 1: Quality (1080p/720p) + Output Ratio (16:9 / 9:16) + Render Mode */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-[11px] text-[#94A3B8] mb-1">
-                      Video Quality (30fps)
-                    </label>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setExportResolution('1080p');
-                          persistBrandingOverlayChanges({ exportResolution: '1080p' });
-                        }}
-                        className={`py-1.5 px-2 rounded border text-xs font-mono-tabular font-semibold cursor-pointer ${
-                          exportResolution === '1080p'
-                            ? 'bg-[#3B82F6] border-[#3B82F6] text-white'
-                            : 'bg-[#11151E] border-[#242B3A] text-[#94A3B8] hover:text-white'
-                        }`}
-                      >
-                        1080p · 8M
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setExportResolution('720p');
-                          persistBrandingOverlayChanges({ exportResolution: '720p' });
-                        }}
-                        className={`py-1.5 px-2 rounded border text-xs font-mono-tabular font-semibold cursor-pointer ${
-                          exportResolution === '720p'
-                            ? 'bg-[#3B82F6] border-[#3B82F6] text-white'
-                            : 'bg-[#11151E] border-[#242B3A] text-[#94A3B8] hover:text-white'
-                        }`}
-                      >
-                        720p · 5M
-                      </button>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] text-[#94A3B8] mb-1">
-                      Aspect Ratio
-                    </label>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setExportOutputRatio('16:9');
-                          persistBrandingOverlayChanges({ outputRatio: '16:9' });
-                        }}
-                        className={`py-1.5 px-2 rounded border text-xs font-mono-tabular font-semibold cursor-pointer ${
-                          exportOutputRatio === '16:9'
-                            ? 'bg-[#3B82F6] border-[#3B82F6] text-white'
-                            : 'bg-[#11151E] border-[#242B3A] text-[#94A3B8] hover:text-white'
-                        }`}
-                      >
-                        16:9 YT
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setExportOutputRatio('9:16');
-                          persistBrandingOverlayChanges({ outputRatio: '9:16' });
-                        }}
-                        className={`py-1.5 px-2 rounded border text-xs font-mono-tabular font-semibold cursor-pointer ${
-                          exportOutputRatio === '9:16'
-                            ? 'bg-[#3B82F6] border-[#3B82F6] text-white'
-                            : 'bg-[#11151E] border-[#242B3A] text-[#94A3B8] hover:text-white'
-                        }`}
-                      >
-                        9:16 Shorts
-                      </button>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] text-[#94A3B8] mb-1">
-                      Render Timing Mode
-                    </label>
-                    <select
-                      value={exportDurationPerUnitCap}
-                      onChange={(e) =>
-                        setExportDurationPerUnitCap(
-                          e.target.value as 'full' | 'fast_preview'
-                        )
-                      }
-                      className="w-full px-2.5 py-1.5 bg-[#11151E] border border-[#242B3A] rounded text-xs text-white"
-                    >
-                      <option value="full">
-                        Full Smart Sync ({project.jobMode === 'recap' && project.targetRecapMinutes ? `~${project.targetRecapMinutes}m Recap` : 'Full TTS'})
-                      </option>
-                      <option value="fast_preview">
-                        Fast Preview (~2s/scene)
-                      </option>
-                    </select>
-                  </div>
-                </div>
-
-                {/* Row 2: Burned-in Myanmar Subtitles & Style */}
-                <div className="pt-3 border-t border-[#181E2B] grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
-                  <label className="flex items-start gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={burnSubtitles}
-                      onChange={(e) => setBurnSubtitles(e.target.checked)}
-                      className="mt-0.5 accent-[#3B82F6]"
-                    />
-                    <span className="text-xs text-[#CBD5E1] font-myanmar">
-                      Burn-in Myanmar Subtitles (Syllable-wrapped, max 2 lines)
-                    </span>
-                  </label>
-
-                  <div>
-                    <label className="block text-[11px] text-[#94A3B8] mb-1">
-                      Subtitle Size
-                    </label>
-                    <div className="grid grid-cols-3 gap-1">
-                      {(['S', 'M', 'L'] as SubtitleSize[]).map((sz) => (
-                        <button
-                          key={sz}
-                          type="button"
-                          disabled={!burnSubtitles}
-                          onClick={() => {
-                            setSubtitleSize(sz);
-                            persistBrandingOverlayChanges({ subtitleSize: sz });
-                          }}
-                          className={`py-1 rounded border text-xs font-mono-tabular cursor-pointer disabled:opacity-40 ${
-                            subtitleSize === sz
-                              ? 'bg-[#1E293B] border-[#3B82F6] text-white'
-                              : 'bg-[#11151E] border-[#242B3A] text-[#94A3B8]'
-                          }`}
-                        >
-                          {sz}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] text-[#94A3B8] mb-1">
-                      Subtitle Style
-                    </label>
-                    <div className="grid grid-cols-2 gap-1">
-                      <button
-                        type="button"
-                        disabled={!burnSubtitles}
-                        onClick={() => {
-                          setSubtitleStyle('outline');
-                          persistBrandingOverlayChanges({ subtitleStyle: 'outline' });
-                        }}
-                        className={`py-1 px-2 rounded border text-xs cursor-pointer disabled:opacity-40 ${
-                          subtitleStyle === 'outline'
-                            ? 'bg-[#1E293B] border-[#3B82F6] text-white'
-                            : 'bg-[#11151E] border-[#242B3A] text-[#94A3B8]'
-                        }`}
-                      >
-                        Outline
-                      </button>
-                      <button
-                        type="button"
-                        disabled={!burnSubtitles}
-                        onClick={() => {
-                          setSubtitleStyle('box');
-                          persistBrandingOverlayChanges({ subtitleStyle: 'box' });
-                        }}
-                        className={`py-1 px-2 rounded border text-xs cursor-pointer disabled:opacity-40 ${
-                          subtitleStyle === 'box'
-                            ? 'bg-[#1E293B] border-[#3B82F6] text-white'
-                            : 'bg-[#11151E] border-[#242B3A] text-[#94A3B8]'
-                        }`}
-                      >
-                        Black Box
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Row 3: Channel Branding (PNG Logo, Top Banner, 3s Intro & 2s Outro Card) */}
-                <div className="pt-3 border-t border-[#181E2B] space-y-2.5">
-                  <div className="text-[11px] font-semibold text-[#CBD5E1]">
-                    Optional Channel Branding (Title Banner, PNG Logo, Intro & Outro Cards)
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-center">
-                    <label className="flex items-center gap-2 text-xs text-[#CBD5E1] cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={showTitleBanner}
-                        onChange={(e) => setShowTitleBanner(e.target.checked)}
-                        className="accent-[#3B82F6]"
-                      />
-                      <span>Top Myanmar Banner</span>
-                    </label>
-
-                    <label className="flex items-center gap-2 text-xs text-[#CBD5E1] cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={introCardEnabled}
-                        onChange={(e) => {
-                          setIntroCardEnabled(e.target.checked);
-                          persistBrandingOverlayChanges({
-                            introCardEnabled: e.target.checked,
-                          });
-                        }}
-                        className="accent-[#3B82F6]"
-                      />
-                      <span>3s Intro Title Card</span>
-                    </label>
-
-                    <label className="flex items-center gap-2 text-xs text-[#CBD5E1] cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={outroCardEnabled}
-                        onChange={(e) => {
-                          setOutroCardEnabled(e.target.checked);
-                          persistBrandingOverlayChanges({
-                            outroCardEnabled: e.target.checked,
-                          });
-                        }}
-                        className="accent-[#3B82F6]"
-                      />
-                      <span>2s Outro Subscribe Card</span>
-                    </label>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <label className="px-3 py-1.5 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] rounded-lg text-xs text-[#60A5FA] flex items-center gap-1.5 cursor-pointer">
-                      <ImageIcon className="w-3.5 h-3.5" />
-                      <span>
-                        {logoImageDataUrl ? 'Change PNG Logo' : 'Upload Channel Logo (PNG)'}
+            /* TAB 1: RENDER QUEUE & FINAL MP4 EXPORT */
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <div className="min-w-0">
+                  <h2 className="text-[15px] font-semibold text-[#E8E9EB] font-myanmar truncate">
+                    {project.englishTitle}
+                    {project.myanmarTitle &&
+                    project.myanmarTitle !== project.englishTitle ? (
+                      <span className="text-xs font-normal text-[#6B7079] ml-2">
+                        {project.myanmarTitle}
                       </span>
-                      <input
-                        type="file"
-                        accept="image/png,image/webp,image/jpeg"
-                        onChange={handleUploadChannelLogoPng}
-                        className="hidden"
-                      />
-                    </label>
-
-                    {logoImageDataUrl && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setLogoImageDataUrl(undefined);
-                          persistBrandingOverlayChanges({ logoImageDataUrl: undefined });
-                        }}
-                        className="px-2.5 py-1.5 rounded bg-[#1F1720] border border-[#5C232D] text-[11px] text-[#FCA5A5] cursor-pointer"
-                      >
-                        Remove PNG
-                      </button>
-                    )}
-
-                    <select
-                      value={logoCorner}
-                      onChange={(e) => {
-                        const c = e.target.value as LogoCorner;
-                        setLogoCorner(c);
-                        persistBrandingOverlayChanges({ logoCorner: c });
-                      }}
-                      className="px-2.5 py-1.5 bg-[#11151E] border border-[#242B3A] rounded text-xs text-white"
-                    >
-                      <option value="top-right">Logo: Top Right</option>
-                      <option value="top-left">Logo: Top Left</option>
-                      <option value="bottom-right">Logo: Bottom Right</option>
-                      <option value="bottom-left">Logo: Bottom Left</option>
-                    </select>
-                  </div>
-
-                  {outroCardEnabled && (
-                    <div>
-                      <label className="block text-[11px] text-[#94A3B8] mb-1">
-                        Outro Subscribe Text (Editable)
-                      </label>
-                      <input
-                        type="text"
-                        value={outroSubscribeText}
-                        onChange={(e) => {
-                          setOutroSubscribeText(e.target.value);
-                          persistBrandingOverlayChanges({
-                            outroSubscribeText: e.target.value,
-                          });
-                        }}
-                        className="w-full px-3 py-1.5 bg-[#11151E] border border-[#242B3A] rounded text-xs text-white font-myanmar"
-                      />
-                    </div>
-                  )}
-                </div>
-
-                {/* Row 4: Audio Normalization (-14 LUFS), Original Ducking & Optional BGM */}
-                <div className="pt-3 border-t border-[#181E2B] space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label className="flex items-center gap-2 text-xs text-[#CBD5E1] cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={includeAutoTtsBeforeRender}
-                        onChange={(e) =>
-                          setIncludeAutoTtsBeforeRender(e.target.checked)
-                        }
-                        className="accent-[#3B82F6]"
-                      />
-                      <span>Auto-TTS + Normalize Narration (~-14 LUFS)</span>
-                    </label>
-
-                    <label className="flex items-center gap-2 text-xs text-[#CBD5E1] cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={duckOriginalAudio}
-                        onChange={(e) => {
-                          setDuckOriginalAudio(e.target.checked);
-                          persistBrandingOverlayChanges({
-                            duckOriginalAudio: e.target.checked,
-                          });
-                        }}
-                        className="accent-[#3B82F6]"
-                      />
-                      <span>Duck Original Audio (~10% under voice)</span>
-                    </label>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-3">
-                    <label className="px-3 py-1.5 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] rounded-lg text-xs text-[#60A5FA] flex items-center gap-1.5 cursor-pointer">
-                      <Music className="w-3.5 h-3.5" />
-                      <span>{bgmFile ? bgmFile.name : 'Upload Background Music (Optional)'}</span>
-                      <input
-                        type="file"
-                        accept="audio/*"
-                        onChange={(e) => setBgmFile(e.target.files?.[0] || null)}
-                        className="hidden"
-                      />
-                    </label>
-
-                    {bgmFile && (
-                      <>
-                        <div className="flex items-center gap-2 text-xs">
-                          <span className="text-[#94A3B8]">BGM:</span>
-                          <input
-                            type="range"
-                            min={0}
-                            max={100}
-                            value={bgmVolumePercent}
-                            onChange={(e) => {
-                              const v = Number(e.target.value);
-                              setBgmVolumePercent(v);
-                              persistBrandingOverlayChanges({ bgmVolumePercent: v });
-                            }}
-                            className="w-24 accent-[#3B82F6]"
-                          />
-                          <span className="font-mono-tabular text-[#60A5FA] w-8">
-                            {bgmVolumePercent}%
-                          </span>
-                        </div>
-
-                        <label className="flex items-center gap-1.5 text-xs text-[#CBD5E1] cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={bgmFadeEnabled}
-                            onChange={(e) => {
-                              setBgmFadeEnabled(e.target.checked);
-                              persistBrandingOverlayChanges({
-                                bgmFadeEnabled: e.target.checked,
-                              });
-                            }}
-                            className="accent-[#3B82F6]"
-                          />
-                          <span>Fade In/Out</span>
-                        </label>
-
-                        <button
-                          type="button"
-                          onClick={() => setBgmFile(null)}
-                          className="text-[11px] text-[#FCA5A5] hover:underline cursor-pointer"
-                        >
-                          Clear BGM
-                        </button>
-                      </>
-                    )}
-                  </div>
+                    ) : null}
+                  </h2>
+                  <p className="text-xs text-[#9A9EA6]">
+                    {project.units.length} sync units · H.264 MP4 + Burmese voice + subtitles
+                  </p>
                 </div>
               </div>
 
-              {/* Render Progress Bar with Live Time Remaining */}
-              {isRenderingFinalVideo && (
-                <div className="border border-[#2B3548] bg-[#0B0E14] rounded-xl p-4 space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="text-[#60A5FA] font-medium flex items-center gap-2">
-                      <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                      <span>{renderStageText}</span>
-                    </span>
-                    <div className="flex items-center gap-2.5 font-mono-tabular shrink-0">
-                      {renderEtaText && (
-                        <span className="text-[#94A3B8]">{renderEtaText}</span>
-                      )}
-                      <span className="text-white font-semibold">
-                        {renderProgressPercent}%
-                      </span>
-                    </div>
-                  </div>
-                  <div className="w-full h-2 bg-[#161C28] rounded-full overflow-hidden">
-                    <div
-                      style={{ width: `${renderProgressPercent}%` }}
-                      className="h-full bg-[#3B82F6] transition-all duration-200"
-                    />
-                  </div>
-                </div>
-              )}
-
-              {/* Rendered Video Preview & Direct Download Card (persisted via IndexedDB) */}
-              {(finalRenderResult || renderedVideoUrl) && (
+              {/* Preview Monitor (shown when final player isn't mounted yet) OR Finished ExportResultPanel */}
+              {finalRenderResult || renderedVideoUrl ? (
                 <ExportResultPanel
                   blob={finalRenderResult?.blob}
                   objectUrl={
@@ -1657,223 +1151,797 @@ export const VideoExportAndVeoModal: React.FC<VideoExportAndVeoModalProps> = ({
                   }
                   title={
                     renderStageText ||
-                    'Saved Final Render · ပြန်ကြည့်ရန်နှင့် ဒေါင်းလုဒ်လုပ်ရန် အသင့်ဖြစ်ပါပြီ'
+                    'Saved render ready'
                   }
                 />
+              ) : (
+                <div className="studio-panel overflow-hidden">
+                  <div className="bg-black aspect-video max-h-56 w-full flex items-center justify-center overflow-hidden border-b border-[#2C2F34]">
+                    {effectiveVideoUrl ? (
+                      <video
+                        src={effectiveVideoUrl}
+                        muted
+                        playsInline
+                        preload="metadata"
+                        className="w-full h-full object-contain"
+                      />
+                    ) : previewThumbUrl ? (
+                      <img
+                        src={previewThumbUrl}
+                        alt={project.englishTitle}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-contain opacity-90"
+                      />
+                    ) : (
+                      <div className="flex flex-col items-center gap-1.5 text-[#6B7079]">
+                        <Film className="w-6 h-6" strokeWidth={1.75} />
+                        <span className="text-xs">Preview monitor</span>
+                      </div>
+                    )}
+                  </div>
+                  <div className="px-3.5 py-2 bg-[#0F1012] flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-tabular text-[#9A9EA6]">
+                    <span>
+                      00:00 / {formatShortTime(estimatedTotalDurationSec)}
+                    </span>
+                    <span className="text-[#6B7079]">
+                      {exportResolution} · {exportOutputRatio} · ~{estimatedFileSizeMb} MB est.
+                    </span>
+                  </div>
+                </div>
               )}
+
+              {/* Thin Amber Render Progress Bar */}
+              {isRenderingFinalVideo && (
+                <div className="studio-panel p-3 space-y-2 bg-[#0F1012]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="text-[#E8E9EB] font-medium flex items-center gap-2 min-w-0 truncate">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#E8833A] shrink-0" />
+                      <span className="truncate">
+                        Step {renderStepNum}/3 · {renderStageText || 'Rendering...'}
+                      </span>
+                    </span>
+                    <div className="flex items-center gap-2.5 font-mono-tabular shrink-0 text-[11px]">
+                      {renderEtaText && (
+                        <span className="text-[#6B7079]">{renderEtaText}</span>
+                      )}
+                      <span className="text-[#E8833A] font-semibold">
+                        {renderProgressPercent}%
+                      </span>
+                    </div>
+                  </div>
+                  <div className="w-full h-1 bg-[#26292D] rounded-full overflow-hidden">
+                    <div
+                      style={{ width: `${renderProgressPercent}%` }}
+                      className="h-full bg-[#E8833A] transition-all duration-200"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* YouTube Source Missing Local Video Warning OR Attached Confirmation */}
+              {isYoutubeMissingMp4 ? (
+                <div className="p-3.5 rounded-[8px] bg-[#17181B] border border-[#2C2F34] border-l-[3px] border-l-[#D9A23A] space-y-2.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-start gap-2.5">
+                      <AlertTriangle className="w-4 h-4 text-[#D9A23A] shrink-0 mt-0.5" strokeWidth={1.75} />
+                      <div className="space-y-0.5">
+                        <div className="text-xs font-semibold text-[#E8E9EB]">
+                          Source video file needed to render
+                        </div>
+                        <p className="text-[11px] text-[#9A9EA6] font-myanmar">
+                          Attach the local MP4/MOV/WEBM file or retry server download without re-running analysis.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {project.sourceYoutubeUrl && (
+                        <button
+                          type="button"
+                          onClick={handleRetryServerDownload}
+                          disabled={isRetryingServerDownload}
+                          className="studio-btn-secondary px-2.5 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                        >
+                          {isRetryingServerDownload ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Download className="w-3.5 h-3.5" />
+                          )}
+                          <span>
+                            {isRetryingServerDownload
+                              ? `Downloading (${retryDownloadPercent}%)...`
+                              : 'Retry'}
+                          </span>
+                        </button>
+                      )}
+
+                      <label className="studio-btn-primary px-3 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>Upload MP4</span>
+                        <input
+                          type="file"
+                          accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
+                          onChange={handleAttachMp4FromExportModal}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  {isRetryingServerDownload && retryDownloadStage && (
+                    <div className="text-[11px] font-mono-tabular text-[#9A9EA6] bg-[#0F1012] border border-[#2C2F34] rounded-[6px] px-2.5 py-1.5">
+                      {retryDownloadStage} ({retryDownloadPercent}%)
+                    </div>
+                  )}
+
+                  {project.sourceDownloadError && (
+                    <div className="p-2.5 rounded-[6px] bg-[#0F1012] border border-[#2C2F34] border-l-[3px] border-l-[#E5534B] text-xs space-y-1">
+                      <div className="font-medium text-[#E8E9EB]">
+                        Server download failed: {project.sourceDownloadError}
+                      </div>
+                      {project.sourceDownloadErrorMm && (
+                        <div className="text-[11px] text-[#9A9EA6] font-myanmar">
+                          {project.sourceDownloadErrorMm}
+                        </div>
+                      )}
+                      {project.sourceDownloadErrorDetail && (
+                        <details>
+                          <summary className="text-[11px] text-[#6B7079] cursor-pointer">
+                            Details
+                          </summary>
+                          <div className="mt-1 text-[11px] font-mono-tabular text-[#9A9EA6] break-words">
+                            {project.sourceDownloadErrorDetail}
+                          </div>
+                        </details>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ) : effectiveVideoUrl ? (
+                <div className="px-3.5 py-2 rounded-[6px] bg-[#0F1012] border border-[#2C2F34] border-l-[3px] border-l-[#3FB37F] flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2 text-[#E8E9EB]">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#3FB37F] shrink-0" strokeWidth={1.75} />
+                    <span>
+                      Source footage attached
+                      {localAttachedName ? `: ${localAttachedName}` : ''}
+                    </span>
+                  </div>
+                  <label className="text-[11px] text-[#9A9EA6] hover:text-[#E8E9EB] underline cursor-pointer">
+                    Replace MP4
+                    <input
+                      type="file"
+                      accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
+                      onChange={handleAttachMp4FromExportModal}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+              ) : null}
+
+              {renderError && (
+                <div className="p-3 rounded-[6px] bg-[#17181B] border border-[#2C2F34] border-l-[3px] border-l-[#E5534B] flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-start gap-2 min-w-0 flex-1">
+                    <AlertTriangle className="w-4 h-4 text-[#E5534B] shrink-0 mt-0.5" />
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="font-medium text-[#E8E9EB]">Render error</div>
+                      <div className="text-[#9A9EA6] break-words">{renderError}</div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {renderRateLimitUrl && (
+                      <a
+                        href={renderRateLimitUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="studio-btn-secondary px-2.5 py-1 text-[11px]"
+                      >
+                        Quota info
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleRenderAndExportFinalVideo}
+                      disabled={isRenderingFinalVideo || isYoutubeMissingMp4}
+                      className="studio-btn-secondary px-2.5 py-1 text-[11px] cursor-pointer"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Export Quality, Format, Subtitle, Branding & Audio Controls */}
+              <div className="space-y-3.5 border border-[#2C2F34] bg-[#0F1012] rounded-[8px] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#2C2F34]">
+                  <span className="text-xs font-semibold text-[#E8E9EB]">
+                    Output settings
+                  </span>
+                  <span className="text-[11px] font-mono-tabular text-[#6B7079]">
+                    H.264 + AAC · 30fps
+                  </span>
+                </div>
+
+                {/* Row 1: Quality (Segmented) + Aspect Ratio (Segmented) + Timing Mode */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] text-[#9A9EA6] mb-1">
+                      Quality
+                    </label>
+                    <div className="grid grid-cols-2 bg-[#17181B] border border-[#2C2F34] rounded-[6px] p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExportResolution('1080p');
+                          persistBrandingOverlayChanges({ exportResolution: '1080p' });
+                        }}
+                        className={`py-1 px-2 rounded-[4px] text-xs font-mono-tabular cursor-pointer transition-colors ${
+                          exportResolution === '1080p'
+                            ? 'bg-[#E8833A] text-[#120E0B] font-semibold'
+                            : 'text-[#9A9EA6] hover:text-[#E8E9EB]'
+                        }`}
+                      >
+                        1080p
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExportResolution('720p');
+                          persistBrandingOverlayChanges({ exportResolution: '720p' });
+                        }}
+                        className={`py-1 px-2 rounded-[4px] text-xs font-mono-tabular cursor-pointer transition-colors ${
+                          exportResolution === '720p'
+                            ? 'bg-[#E8833A] text-[#120E0B] font-semibold'
+                            : 'text-[#9A9EA6] hover:text-[#E8E9EB]'
+                        }`}
+                      >
+                        720p
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] text-[#9A9EA6] mb-1">
+                      Format
+                    </label>
+                    <div className="grid grid-cols-2 bg-[#17181B] border border-[#2C2F34] rounded-[6px] p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExportOutputRatio('16:9');
+                          persistBrandingOverlayChanges({ outputRatio: '16:9' });
+                        }}
+                        className={`py-1 px-2 rounded-[4px] text-xs font-mono-tabular cursor-pointer transition-colors ${
+                          exportOutputRatio === '16:9'
+                            ? 'bg-[#E8833A] text-[#120E0B] font-semibold'
+                            : 'text-[#9A9EA6] hover:text-[#E8E9EB]'
+                        }`}
+                      >
+                        16:9
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExportOutputRatio('9:16');
+                          persistBrandingOverlayChanges({ outputRatio: '9:16' });
+                        }}
+                        className={`py-1 px-2 rounded-[4px] text-xs font-mono-tabular cursor-pointer transition-colors ${
+                          exportOutputRatio === '9:16'
+                            ? 'bg-[#E8833A] text-[#120E0B] font-semibold'
+                            : 'text-[#9A9EA6] hover:text-[#E8E9EB]'
+                        }`}
+                      >
+                        9:16
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] text-[#9A9EA6] mb-1">
+                      Timing mode
+                    </label>
+                    <select
+                      value={exportDurationPerUnitCap}
+                      onChange={(e) =>
+                        setExportDurationPerUnitCap(
+                          e.target.value as 'full' | 'fast_preview'
+                        )
+                      }
+                      className="studio-select text-xs"
+                    >
+                      <option value="full">
+                        Full Smart Sync ({project.jobMode === 'recap' && project.targetRecapMinutes ? `~${project.targetRecapMinutes}m` : 'Full TTS'})
+                      </option>
+                      <option value="fast_preview">
+                        Fast preview (~2s/scene)
+                      </option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Row 2: Burned-in Myanmar Subtitles & Style */}
+                <div className="pt-3 border-t border-[#2C2F34] grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                  <label className="flex items-start gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={burnSubtitles}
+                      onChange={(e) => setBurnSubtitles(e.target.checked)}
+                      className="mt-0.5 accent-[#E8833A]"
+                    />
+                    <span className="text-xs text-[#9A9EA6]">
+                      Burn-in Myanmar subtitles
+                    </span>
+                  </label>
+
+                  <div>
+                    <label className="block text-[11px] text-[#9A9EA6] mb-1">
+                      Subtitle size
+                    </label>
+                    <div className="grid grid-cols-3 bg-[#17181B] border border-[#2C2F34] rounded-[6px] p-0.5">
+                      {(['S', 'M', 'L'] as SubtitleSize[]).map((sz) => (
+                        <button
+                          key={sz}
+                          type="button"
+                          disabled={!burnSubtitles}
+                          onClick={() => {
+                            setSubtitleSize(sz);
+                            persistBrandingOverlayChanges({ subtitleSize: sz });
+                          }}
+                          className={`py-1 rounded-[4px] text-xs font-mono-tabular cursor-pointer disabled:opacity-40 ${
+                            subtitleSize === sz
+                              ? 'bg-[#E8833A] text-[#120E0B] font-semibold'
+                              : 'text-[#9A9EA6] hover:text-[#E8E9EB]'
+                          }`}
+                        >
+                          {sz}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] text-[#9A9EA6] mb-1">
+                      Subtitle style
+                    </label>
+                    <div className="grid grid-cols-2 bg-[#17181B] border border-[#2C2F34] rounded-[6px] p-0.5">
+                      <button
+                        type="button"
+                        disabled={!burnSubtitles}
+                        onClick={() => {
+                          setSubtitleStyle('outline');
+                          persistBrandingOverlayChanges({ subtitleStyle: 'outline' });
+                        }}
+                        className={`py-1 px-2 rounded-[4px] text-xs cursor-pointer disabled:opacity-40 ${
+                          subtitleStyle === 'outline'
+                            ? 'bg-[#E8833A] text-[#120E0B] font-semibold'
+                            : 'text-[#9A9EA6] hover:text-[#E8E9EB]'
+                        }`}
+                      >
+                        Outline
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!burnSubtitles}
+                        onClick={() => {
+                          setSubtitleStyle('box');
+                          persistBrandingOverlayChanges({ subtitleStyle: 'box' });
+                        }}
+                        className={`py-1 px-2 rounded-[4px] text-xs cursor-pointer disabled:opacity-40 ${
+                          subtitleStyle === 'box'
+                            ? 'bg-[#E8833A] text-[#120E0B] font-semibold'
+                            : 'text-[#9A9EA6] hover:text-[#E8E9EB]'
+                        }`}
+                      >
+                        Box
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Row 3: Channel Branding */}
+                <div className="pt-3 border-t border-[#2C2F34] space-y-2.5">
+                  <div className="text-[11px] font-medium text-[#9A9EA6]">
+                    Branding overlays
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-center">
+                    <label className="flex items-center gap-2 text-xs text-[#9A9EA6] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={showTitleBanner}
+                        onChange={(e) => setShowTitleBanner(e.target.checked)}
+                        className="accent-[#E8833A]"
+                      />
+                      <span>Top title banner</span>
+                    </label>
+
+                    <label className="flex items-center gap-2 text-xs text-[#9A9EA6] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={introCardEnabled}
+                        onChange={(e) => {
+                          setIntroCardEnabled(e.target.checked);
+                          persistBrandingOverlayChanges({
+                            introCardEnabled: e.target.checked,
+                          });
+                        }}
+                        className="accent-[#E8833A]"
+                      />
+                      <span>3s intro card</span>
+                    </label>
+
+                    <label className="flex items-center gap-2 text-xs text-[#9A9EA6] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={outroCardEnabled}
+                        onChange={(e) => {
+                          setOutroCardEnabled(e.target.checked);
+                          persistBrandingOverlayChanges({
+                            outroCardEnabled: e.target.checked,
+                          });
+                        }}
+                        className="accent-[#E8833A]"
+                      />
+                      <span>2s outro card</span>
+                    </label>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <label className="studio-btn-secondary px-2.5 py-1 text-xs flex items-center gap-1.5 cursor-pointer">
+                      <ImageIcon className="w-3.5 h-3.5 text-[#9A9EA6]" />
+                      <span>
+                        {logoImageDataUrl ? 'Change PNG logo' : 'Upload PNG logo'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/png,image/webp,image/jpeg"
+                        onChange={handleUploadChannelLogoPng}
+                        className="hidden"
+                      />
+                    </label>
+
+                    {logoImageDataUrl && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLogoImageDataUrl(undefined);
+                          persistBrandingOverlayChanges({ logoImageDataUrl: undefined });
+                        }}
+                        className="studio-btn-secondary px-2 py-1 text-[11px] text-[#E5534B] cursor-pointer"
+                      >
+                        Remove logo
+                      </button>
+                    )}
+
+                    <select
+                      value={logoCorner}
+                      onChange={(e) => {
+                        const c = e.target.value as LogoCorner;
+                        setLogoCorner(c);
+                        persistBrandingOverlayChanges({ logoCorner: c });
+                      }}
+                      className="studio-select w-auto text-xs"
+                    >
+                      <option value="top-right">Logo: Top right</option>
+                      <option value="top-left">Logo: Top left</option>
+                      <option value="bottom-right">Logo: Bottom right</option>
+                      <option value="bottom-left">Logo: Bottom left</option>
+                    </select>
+                  </div>
+
+                  {outroCardEnabled && (
+                    <div>
+                      <label className="block text-[11px] text-[#9A9EA6] mb-1">
+                        Outro card text
+                      </label>
+                      <input
+                        type="text"
+                        value={outroSubscribeText}
+                        onChange={(e) => {
+                          setOutroSubscribeText(e.target.value);
+                          persistBrandingOverlayChanges({
+                            outroSubscribeText: e.target.value,
+                          });
+                        }}
+                        className="studio-input font-myanmar"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Row 4: Audio Mixing */}
+                <div className="pt-3 border-t border-[#2C2F34] space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="flex items-center gap-2 text-xs text-[#9A9EA6] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={includeAutoTtsBeforeRender}
+                        onChange={(e) =>
+                          setIncludeAutoTtsBeforeRender(e.target.checked)
+                        }
+                        className="accent-[#E8833A]"
+                      />
+                      <span title="Synthesizes missing voice clips and normalizes to -14 LUFS">
+                        Auto-TTS &amp; normalize (-14 LUFS)
+                      </span>
+                    </label>
+
+                    <label className="flex items-center gap-2 text-xs text-[#9A9EA6] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={duckOriginalAudio}
+                        onChange={(e) => {
+                          setDuckOriginalAudio(e.target.checked);
+                          persistBrandingOverlayChanges({
+                            duckOriginalAudio: e.target.checked,
+                          });
+                        }}
+                        className="accent-[#E8833A]"
+                      />
+                      <span>Duck source audio (10%)</span>
+                    </label>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-3">
+                    <label className="studio-btn-secondary px-2.5 py-1 text-xs flex items-center gap-1.5 cursor-pointer">
+                      <Music className="w-3.5 h-3.5 text-[#9A9EA6]" />
+                      <span>{bgmFile ? bgmFile.name : 'Upload background music'}</span>
+                      <input
+                        type="file"
+                        accept="audio/*"
+                        onChange={(e) => setBgmFile(e.target.files?.[0] || null)}
+                        className="hidden"
+                      />
+                    </label>
+
+                    {bgmFile && (
+                      <>
+                        <div className="flex items-center gap-2 text-xs">
+                          <span className="text-[#9A9EA6]">Volume:</span>
+                          <input
+                            type="range"
+                            min={0}
+                            max={100}
+                            value={bgmVolumePercent}
+                            onChange={(e) => {
+                              const v = Number(e.target.value);
+                              setBgmVolumePercent(v);
+                              persistBrandingOverlayChanges({ bgmVolumePercent: v });
+                            }}
+                            className="w-24 accent-[#E8833A]"
+                          />
+                          <span className="font-mono-tabular text-[#E8E9EB] w-8">
+                            {bgmVolumePercent}%
+                          </span>
+                        </div>
+
+                        <label className="flex items-center gap-1.5 text-xs text-[#9A9EA6] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={bgmFadeEnabled}
+                            onChange={(e) => {
+                              setBgmFadeEnabled(e.target.checked);
+                              persistBrandingOverlayChanges({
+                                bgmFadeEnabled: e.target.checked,
+                              });
+                            }}
+                            className="accent-[#E8833A]"
+                          />
+                          <span>Fade in/out</span>
+                        </label>
+
+                        <button
+                          type="button"
+                          onClick={() => setBgmFile(null)}
+                          className="text-[11px] text-[#E5534B] hover:underline cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
 
               {/* Recent Export History Quick Strip */}
               {projectHistory.length > 0 && (
-                <div className="border border-[#1E2430] bg-[#0B0E14] rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
-                  <div className="flex items-center gap-2.5 text-[#CBD5E1] font-mono-tabular">
-                    <Clock className="w-3.5 h-3.5 text-[#60A5FA] shrink-0" />
-                    <span>Latest Export:</span>
-                    <span className="text-white font-semibold truncate max-w-[210px]">
+                <div className="border border-[#2C2F34] bg-[#0F1012] rounded-[6px] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2 text-[#9A9EA6] font-mono-tabular min-w-0">
+                    <Clock className="w-3.5 h-3.5 text-[#6B7079] shrink-0" />
+                    <span className="text-[#E8E9EB] truncate max-w-[210px]">
                       {projectHistory[0].fileName}
                     </span>
-                    <span className="text-[#4ADE80]">
+                    <span className="text-[#6B7079]">
                       ({formatBytesReadable(projectHistory[0].fileSizeBytes)})
-                    </span>
-                    <span className="text-[#64748B] hidden sm:inline">
-                      · {formatExportTimestamp(projectHistory[0].timestampIso)}
                     </span>
                   </div>
                   <button
                     type="button"
                     onClick={() => setActiveTab('analytics')}
-                    className="text-[#60A5FA] hover:text-white font-medium flex items-center gap-1 cursor-pointer shrink-0"
+                    className="text-[#E8833A] hover:underline font-medium flex items-center gap-1 cursor-pointer shrink-0"
                   >
-                    <BarChart3 className="w-3.5 h-3.5" />
-                    <span>View History ({projectHistory.length}) →</span>
+                    <span>History ({projectHistory.length})</span>
                   </button>
                 </div>
               )}
 
-              {/* Action Buttons */}
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#1E2430]">
+              {/* Footer Action Buttons */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#2C2F34]">
                 <div className="flex flex-wrap items-center gap-2">
                   <button
+                    type="button"
                     onClick={handleDownloadJobBundleFiles}
-                    className="px-3.5 py-2 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] text-[#E7EAF0] text-xs font-medium rounded-lg flex items-center gap-1.5 cursor-pointer"
+                    className="studio-btn-secondary px-3 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer"
                   >
-                    <FileText className="w-3.5 h-3.5 text-[#60A5FA]" />
-                    <span>
-                      Download Plan + .SRT
-                    </span>
+                    <FileText className="w-3.5 h-3.5 text-[#9A9EA6]" strokeWidth={1.75} />
+                    <span>Download JSON + SRT</span>
                   </button>
 
                   {project.units.some((u) => Boolean(u.imageUrl)) && (
                     <button
                       type="button"
                       onClick={handleDownloadSceneImagesZip}
-                      className="px-3.5 py-2 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] text-[#E7EAF0] text-xs font-medium rounded-lg flex items-center gap-1.5 cursor-pointer"
+                      className="studio-btn-secondary px-3 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer"
                     >
-                      <ImageIcon className="w-3.5 h-3.5 text-[#FBBF24]" />
-                      <span>Download Images (.zip)</span>
+                      <ImageIcon className="w-3.5 h-3.5 text-[#9A9EA6]" strokeWidth={1.75} />
+                      <span>Images ZIP</span>
                     </button>
                   )}
                 </div>
 
-                <div className="flex items-center gap-2.5">
+                <div className="flex items-center gap-2">
                   {isRenderingFinalVideo && (
                     <button
+                      type="button"
                       onClick={() => {
                         cancelRenderRef.current = true;
                       }}
-                      className="px-3.5 py-2 bg-[#3B1D24] hover:bg-[#4F242E] text-[#FCA5A5] text-xs font-medium rounded-lg cursor-pointer"
+                      className="studio-btn-secondary px-3 py-1.5 text-xs text-[#E5534B] cursor-pointer"
                     >
-                      Stop Render
+                      Stop render
                     </button>
                   )}
 
                   <button
+                    type="button"
                     onClick={handleRenderAndExportFinalVideo}
                     disabled={isRenderingFinalVideo || isYoutubeMissingMp4}
-                    className="px-5 py-2.5 bg-[#3B82F6] hover:bg-[#2563EB] disabled:opacity-50 text-white text-xs font-semibold rounded-lg flex items-center gap-2 cursor-pointer"
+                    className="studio-btn-primary px-4 py-2 text-xs flex items-center gap-2 cursor-pointer disabled:opacity-45"
                   >
-                    <Download className="w-4 h-4" />
+                    <Download className="w-3.5 h-3.5" strokeWidth={1.75} />
                     <span>
                       {isRenderingFinalVideo
-                        ? `Rendering MP4 (${renderProgressPercent}%)...`
-                        : 'Render & Download Final Video (.mp4)'}
+                        ? `Rendering (${renderProgressPercent}%)...`
+                        : 'Render & download MP4'}
                     </span>
                   </button>
                 </div>
               </div>
             </div>
           ) : activeTab === 'veo' ? (
-            /* TAB 2: VEO 3 VIDEO GENERATION FROM TEXT (veo-3.1-fast-generate-preview) */
-            <div className="space-y-5">
-              <div className="space-y-1">
-                <div className="text-xs font-mono-tabular text-[#60A5FA]">
-                  Model: veo-3.1-fast-generate-preview · Aspect Ratio: 16:9 or 9:16
-                </div>
-                <h2 className="text-lg font-bold text-white">
-                  Generate Movie Recap Video Scene from Text (Veo 3)
+            /* TAB 2: VEO 3 VIDEO CLIP GENERATION */
+            <div className="space-y-4">
+              <div className="space-y-0.5">
+                <h2 className="text-[15px] font-semibold text-[#E8E9EB]">
+                  Generate scene clip (Veo 3)
                 </h2>
-                <p className="text-xs text-[#94A3B8]">
-                  Generate custom cinematic video footage from any scene description using Veo 3, download the MP4, or load it directly into the Production Studio canvas.
+                <p
+                  title="Model: veo-3.1-fast-generate-preview"
+                  className="text-xs text-[#9A9EA6]"
+                >
+                  Generate custom video footage from a scene prompt or use the free motion synthesizer.
                 </p>
               </div>
 
               {veoError && (
-                <div className="p-3 rounded-lg bg-[#3B1D24] border border-[#6E303D] text-xs text-[#FCA5A5]">
-                  {veoError}
+                <div className="p-3 rounded-[6px] bg-[#17181B] border border-[#2C2F34] border-l-[3px] border-l-[#E5534B] flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-start gap-2 min-w-0 flex-1">
+                    <AlertTriangle className="w-4 h-4 text-[#E5534B] shrink-0 mt-0.5" />
+                    <div className="text-[#9A9EA6] break-words">{veoError}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleGenerateVeoVideo}
+                    disabled={isGeneratingVeo}
+                    className="studio-btn-secondary px-2.5 py-1 text-[11px] cursor-pointer"
+                  >
+                    Retry
+                  </button>
                 </div>
               )}
 
-              {/* Segment Quick-Fill Buttons */}
+              {/* Segment Quick-Fill */}
               <div className="space-y-1.5">
-                <span className="text-xs text-[#94A3B8]">
-                  Quick-fill prompt from project narration segments:
+                <span className="text-[11px] text-[#9A9EA6]">
+                  Quick-fill from scene segments
                 </span>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {project.units.slice(0, 5).map((u) => (
                     <button
                       key={u.id}
+                      type="button"
                       onClick={() =>
-                        setVeoPrompt(
-                          `Cinematic movie scene: ${u.source_text}`
-                        )
+                        setVeoPrompt(`Cinematic movie scene: ${u.source_text}`)
                       }
-                      className="px-2.5 py-1 bg-[#0B0E14] hover:bg-[#1E293B] border border-[#242B3A] rounded text-xs font-mono-tabular text-[#CBD5E1] cursor-pointer"
+                      className="studio-btn-secondary px-2 py-1 text-[11px] font-mono-tabular cursor-pointer"
                     >
-                      ID {String(u.id).padStart(5, '0')}
+                      Unit {String(u.id).padStart(2, '0')}
                     </button>
                   ))}
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <label className="block text-xs font-medium text-[#CBD5E1]">
-                  Scene Text Prompt
+              <div className="space-y-1.5">
+                <label className="block text-[11px] text-[#9A9EA6]">
+                  Scene prompt
                 </label>
                 <textarea
                   rows={3}
                   value={veoPrompt}
                   onChange={(e) => setVeoPrompt(e.target.value)}
-                  placeholder="Describe the movie scene, camera movement, lighting, and atmosphere..."
-                  className="w-full p-3 bg-[#0B0E14] border border-[#242B3A] rounded-lg text-xs text-white focus:outline-none focus:border-[#3B82F6]"
+                  placeholder="Describe the scene, camera movement, lighting, and atmosphere..."
+                  className="studio-input"
                 />
               </div>
 
-              {/* Aspect Ratio (16:9 Landscape or 9:16 Portrait) & Resolution */}
+              {/* Aspect Ratio & Resolution Segmented Controls */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-medium text-[#CBD5E1] mb-1.5">
-                    Aspect Ratio (Required: 16:9 or 9:16)
+                  <label className="block text-[11px] text-[#9A9EA6] mb-1">
+                    Format
                   </label>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setVeoAspectRatio('16:9')}
-                      className={`py-2 px-3 rounded-lg border text-xs font-mono-tabular font-medium cursor-pointer transition-colors ${
-                        veoAspectRatio === '16:9'
-                          ? 'bg-[#3B82F6] border-[#3B82F6] text-white'
-                          : 'bg-[#0B0E14] border-[#242B3A] text-[#94A3B8] hover:text-white'
-                      }`}
-                    >
-                      16:9 (Landscape)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setVeoAspectRatio('9:16')}
-                      className={`py-2 px-3 rounded-lg border text-xs font-mono-tabular font-medium cursor-pointer transition-colors ${
-                        veoAspectRatio === '9:16'
-                          ? 'bg-[#3B82F6] border-[#3B82F6] text-white'
-                          : 'bg-[#0B0E14] border-[#242B3A] text-[#94A3B8] hover:text-white'
-                      }`}
-                    >
-                      9:16 (Portrait)
-                    </button>
+                  <div className="grid grid-cols-2 bg-[#0F1012] border border-[#2C2F34] rounded-[6px] p-0.5">
+                    {(['16:9', '9:16'] as const).map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => setVeoAspectRatio(r)}
+                        className={`py-1.5 px-2 rounded-[4px] text-xs font-mono-tabular cursor-pointer transition-colors ${
+                          veoAspectRatio === r
+                            ? 'bg-[#E8833A] text-[#120E0B] font-semibold'
+                            : 'text-[#9A9EA6] hover:text-[#E8E9EB]'
+                        }`}
+                      >
+                        {r}
+                      </button>
+                    ))}
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-[#CBD5E1] mb-1.5">
-                    Resolution
+                  <label className="block text-[11px] text-[#9A9EA6] mb-1">
+                    Quality
                   </label>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setVeoResolution('720p')}
-                      className={`py-2 px-3 rounded-lg border text-xs font-mono-tabular font-medium cursor-pointer transition-colors ${
-                        veoResolution === '720p'
-                          ? 'bg-[#1E293B] border-[#3B82F6] text-white'
-                          : 'bg-[#0B0E14] border-[#242B3A] text-[#94A3B8] hover:text-white'
-                      }`}
-                    >
-                      720p HD
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setVeoResolution('1080p')}
-                      className={`py-2 px-3 rounded-lg border text-xs font-mono-tabular font-medium cursor-pointer transition-colors ${
-                        veoResolution === '1080p'
-                          ? 'bg-[#1E293B] border-[#3B82F6] text-white'
-                          : 'bg-[#0B0E14] border-[#242B3A] text-[#94A3B8] hover:text-white'
-                      }`}
-                    >
-                      1080p Full HD
-                    </button>
+                  <div className="grid grid-cols-2 bg-[#0F1012] border border-[#2C2F34] rounded-[6px] p-0.5">
+                    {(['720p', '1080p'] as const).map((res) => (
+                      <button
+                        key={res}
+                        type="button"
+                        onClick={() => setVeoResolution(res)}
+                        className={`py-1.5 px-2 rounded-[4px] text-xs font-mono-tabular cursor-pointer transition-colors ${
+                          veoResolution === res
+                            ? 'bg-[#E8833A] text-[#120E0B] font-semibold'
+                            : 'text-[#9A9EA6] hover:text-[#E8E9EB]'
+                        }`}
+                      >
+                        {res}
+                      </button>
+                    ))}
                   </div>
                 </div>
               </div>
 
-              {/* Reassuring Progress Status during Veo Generation */}
               {isGeneratingVeo && (
-                <div className="border border-[#2B3548] bg-[#0B0E14] rounded-xl p-4 space-y-2">
-                  <div className="flex items-center gap-2 text-xs text-[#60A5FA] font-medium">
-                    <Loader2 className="w-4 h-4 animate-spin" />
+                <div className="studio-panel bg-[#0F1012] p-3 space-y-1.5">
+                  <div className="flex items-center gap-2 text-xs text-[#E8E9EB] font-medium">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#E8833A]" />
                     <span>{VEO_REASSURING_MESSAGES[veoMessageIdx]}</span>
                   </div>
-                  <div className="text-[11px] font-mono-tabular text-[#94A3B8]">
+                  <div className="text-[11px] font-mono-tabular text-[#9A9EA6]">
                     {veoStatusLog}
                   </div>
                 </div>
               )}
 
-              {/* Generated Veo 3 / Free Motion Synthesizer Video Player & Actions */}
               {(veoRenderResult || veoResultVideoUrl) && (
                 <ExportResultPanel
                   blob={veoRenderResult?.blob}
@@ -1888,10 +1956,7 @@ export const VideoExportAndVeoModal: React.FC<VideoExportAndVeoModalProps> = ({
                   height={veoRenderResult?.height}
                   srtText={veoRenderResult?.srtText}
                   srtFileName={veoRenderResult?.srtFileName}
-                  title={
-                    veoStatusLog ||
-                    'Saved Scene Video · ပြန်ကြည့်ရန်နှင့် ဒေါင်းလုဒ်လုပ်ရန် အသင့်ဖြစ်ပါပြီ'
-                  }
+                  title={veoStatusLog || 'Saved scene clip ready'}
                   extraActions={
                     <button
                       type="button"
@@ -1906,31 +1971,32 @@ export const VideoExportAndVeoModal: React.FC<VideoExportAndVeoModalProps> = ({
                           onClose();
                         }
                       }}
-                      className="px-3 py-1.5 bg-[#3B82F6] hover:bg-[#2563EB] text-white text-xs font-medium rounded-lg cursor-pointer"
+                      className="studio-btn-secondary px-3 py-1.5 text-xs cursor-pointer"
                     >
-                      Use as Studio Source Video
+                      Use in studio
                     </button>
                   }
                 />
               )}
 
-              <div className="flex items-center justify-end gap-3 pt-2 border-t border-[#1E2430]">
+              <div className="flex items-center justify-end pt-2 border-t border-[#2C2F34]">
                 <button
+                  type="button"
                   onClick={handleGenerateVeoVideo}
                   disabled={isGeneratingVeo}
-                  className="px-5 py-2.5 bg-[#3B82F6] hover:bg-[#2563EB] disabled:opacity-50 text-white text-xs font-semibold rounded-lg flex items-center gap-2 cursor-pointer"
+                  className="studio-btn-primary px-4 py-2 text-xs flex items-center gap-2 cursor-pointer disabled:opacity-45"
                 >
-                  <Sparkles className="w-4 h-4" />
+                  <Film className="w-3.5 h-3.5" strokeWidth={1.75} />
                   <span>
                     {isGeneratingVeo
-                      ? 'Generating Veo 3 Video...'
-                      : `Generate ${veoAspectRatio} Video with Veo 3`}
+                      ? 'Generating clip...'
+                      : `Generate ${veoAspectRatio} clip`}
                   </span>
                 </button>
               </div>
             </div>
           ) : (
-            /* TAB 3: EXPORT HISTORY & FILE SIZE ANALYTICS */
+            /* TAB 3: EXPORT HISTORY & SAVED RENDERS */
             <ExportAnalyticsPanel
               project={project}
               history={projectHistory}

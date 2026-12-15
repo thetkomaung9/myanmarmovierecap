@@ -3,7 +3,7 @@ import JSZip from 'jszip';
 import {
   BookOpen,
   Upload,
-  Sparkles,
+  Film,
   Image as ImageIcon,
   Volume2,
   Play,
@@ -13,16 +13,17 @@ import {
   RefreshCw,
   Download,
   FileText,
-  Film,
   Loader2,
   AlertTriangle,
   GripVertical,
   CheckCircle2,
   ArrowUp,
   ArrowDown,
-  Wand2,
+  SlidersHorizontal,
   Save,
   Layers,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import {
   MovieRecapProject,
@@ -339,6 +340,23 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
 
   // Drag-reorder state
   const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
+
+  // NLE UI-only presentation states
+  const [selectedSceneIdx, setSelectedSceneIdx] = useState<number>(0);
+  const [isBibleExpanded, setIsBibleExpanded] = useState<boolean>(false);
+  const [openSections, setOpenSections] = useState<{
+    adaptation: boolean;
+    voice: boolean;
+    visualStyle: boolean;
+    aspect: boolean;
+    duration: boolean;
+  }>({
+    adaptation: true,
+    voice: true,
+    visualStyle: true,
+    aspect: true,
+    duration: true,
+  });
 
   // Export Modal state
   const [exportModalState, setExportModalState] = useState<{
@@ -1734,20 +1752,88 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
     0
   );
 
+  // Compute cumulative timecodes for the storyboard filmstrip
+  const sceneTimecodes = scenes.reduce<Array<{ start: number; end: number }>>(
+    (acc, sc) => {
+      const prevEnd = acc.length > 0 ? acc[acc.length - 1].end : 0;
+      const dur = Math.max(2.5, sc.ttsDuration || 5);
+      acc.push({ start: prevEnd, end: prevEnd + dur });
+      return acc;
+    },
+    []
+  );
+
+  const safeSelectedIdx =
+    scenes.length > 0 ? Math.min(selectedSceneIdx, scenes.length - 1) : 0;
+  const selectedScene = scenes[safeSelectedIdx];
+  const selectedSceneTc = sceneTimecodes[safeSelectedIdx];
+
   return (
-    <div className="max-w-[1400px] mx-auto px-3 sm:px-6 py-5 sm:py-8 space-y-6 sm:space-y-8">
-      {/* Top Story Studio Bar */}
-      <section className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-[#1E2430] pb-5">
-        <div className="space-y-1">
-          <div className="text-xs text-[#60A5FA] font-medium">
-            Story Studio · AI Storybook &amp; Novel Video Director
+    <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 space-y-4 text-[13px]">
+      {/* Top Editor Header & Segmented Mode Switch */}
+      <section className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-[#2C2F34] pb-3.5">
+        <div className="flex flex-wrap items-center gap-4 min-w-0">
+          <div className="space-y-0.5 min-w-0">
+            <div className="flex items-baseline gap-2">
+              <h1 className="text-[18px] font-semibold tracking-tight text-[#E8E9EB]">
+                Story Studio
+              </h1>
+              <span className="text-xs text-[#6B7079] font-myanmar">
+                ပုံပြင် / ဝတ္ထု
+              </span>
+            </div>
+            <p className="text-xs text-[#9A9EA6]">
+              Edit source text, scene storyboard, Burmese narration, and MP4 output.
+            </p>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white font-myanmar">
-            Story Studio (ပုံပြင် / ဝတ္ထု)
-          </h1>
-          <p className="text-xs sm:text-sm text-[#94A3B8]">
-            Paste a story or upload .txt / .docx / .pdf / .epub to build a character-consistent Story Bible, AI illustrations, Burmese narration, and 1080p MP4 export.
-          </p>
+
+          {/* Single story / Episodes segmented control */}
+          <div
+            role="tablist"
+            aria-label="Story studio workspace mode"
+            className="inline-flex items-center bg-[#0F1012] border border-[#2C2F34] rounded-[6px] p-0.5"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={storyTab === 'single'}
+              onClick={() => setStoryTab('single')}
+              className={`px-3 py-1 rounded-[4px] text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors ${
+                storyTab === 'single'
+                  ? 'bg-[#E8833A] text-[#120E0B] font-semibold'
+                  : 'text-[#9A9EA6] hover:text-[#E8E9EB]'
+              }`}
+            >
+              <BookOpen className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <span>Single story</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={storyTab === 'episodes'}
+              onClick={() => setStoryTab('episodes')}
+              className={`px-3 py-1 rounded-[4px] text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors ${
+                storyTab === 'episodes'
+                  ? 'bg-[#E8833A] text-[#120E0B] font-semibold'
+                  : 'text-[#9A9EA6] hover:text-[#E8E9EB]'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <span>Episodes</span>
+              {seriesList.length > 0 && (
+                <span
+                  className={`px-1.5 py-0 rounded text-[10px] font-mono-tabular ${
+                    storyTab === 'episodes'
+                      ? 'bg-black/20 text-[#120E0B]'
+                      : 'bg-[#1F2125] text-[#9A9EA6]'
+                  }`}
+                >
+                  {seriesList.length}
+                </span>
+              )}
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -1755,11 +1841,12 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
             <select
               value={currentProject?.id || ''}
               onChange={(e) => onSelectStoryProject(e.target.value)}
-              className="px-3 py-2 bg-[#11151E] border border-[#242B3A] rounded-lg text-xs text-white focus:outline-none focus:border-[#3B82F6] max-w-[240px]"
+              className="studio-select max-w-[230px]"
+              aria-label="Select story project"
             >
               {storyProjects.map((sp) => (
                 <option key={sp.id} value={sp.id}>
-                  Story: {sp.englishTitle}
+                  {sp.englishTitle}
                 </option>
               ))}
             </select>
@@ -1783,49 +1870,50 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
                     summary: '',
                   });
                   setScenes([]);
+                  setSelectedSceneIdx(0);
                   setErrorBox(null);
                   setVeoSceneStatusMap({});
                 }}
-                className="px-3 py-2 bg-[#11151E] hover:bg-[#19202E] border border-[#242B3A] text-xs font-medium text-[#CBD5E1] rounded-lg flex items-center gap-1.5 cursor-pointer"
+                className="studio-btn-secondary px-2.5 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer"
               >
-                <Plus className="w-3.5 h-3.5 text-[#34D399]" />
-                <span>New Story</span>
+                <Plus className="w-3.5 h-3.5 text-[#9A9EA6]" strokeWidth={1.75} />
+                <span>New story</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => persistStoryUpdates(scenes, storyBible)}
-                className="px-3 py-2 bg-[#11151E] hover:bg-[#19202E] border border-[#242B3A] text-xs font-medium text-[#CBD5E1] rounded-lg flex items-center gap-1.5 cursor-pointer"
+                className="studio-btn-secondary px-2.5 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer"
               >
-                <Save className="w-3.5 h-3.5 text-[#60A5FA]" />
-                <span>Save Story</span>
+                <Save className="w-3.5 h-3.5 text-[#9A9EA6]" strokeWidth={1.75} />
+                <span>Save</span>
               </button>
 
               <button
                 type="button"
                 onClick={handleDownloadStorySrt}
-                className="px-3 py-2 bg-[#11151E] hover:bg-[#19202E] border border-[#242B3A] text-xs font-medium text-[#CBD5E1] rounded-lg flex items-center gap-1.5 cursor-pointer"
+                className="studio-btn-secondary px-2.5 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer"
               >
-                <FileText className="w-3.5 h-3.5 text-[#60A5FA]" />
-                <span>.SRT</span>
+                <FileText className="w-3.5 h-3.5 text-[#9A9EA6]" strokeWidth={1.75} />
+                <span>Export SRT</span>
               </button>
 
               <button
                 type="button"
                 onClick={handleDownloadAllSceneImagesZip}
                 disabled={!scenes.some((s) => Boolean(s.imageUrl))}
-                className="px-3 py-2 bg-[#11151E] hover:bg-[#19202E] disabled:opacity-40 border border-[#242B3A] text-xs font-medium text-[#CBD5E1] rounded-lg flex items-center gap-1.5 cursor-pointer"
+                className="studio-btn-secondary px-2.5 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
               >
-                <ImageIcon className="w-3.5 h-3.5 text-[#FBBF24]" />
-                <span>Images .ZIP</span>
+                <ImageIcon className="w-3.5 h-3.5 text-[#9A9EA6]" strokeWidth={1.75} />
+                <span>Images ZIP</span>
               </button>
 
               <button
                 type="button"
                 onClick={handleOpenMp4Exporter}
-                className="px-4 py-2 bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 cursor-pointer"
+                className="studio-btn-primary px-3 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer"
               >
-                <Download className="w-3.5 h-3.5" />
+                <Download className="w-3.5 h-3.5" strokeWidth={1.75} />
                 <span>Export MP4 ({aspectRatio})</span>
               </button>
             </>
@@ -1833,72 +1921,47 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
         </div>
       </section>
 
-      {/* Story Studio Sub-Tabs: Single Story vs Episode Series */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-[#1E2430] pb-3">
-        <button
-          type="button"
-          onClick={() => setStoryTab('single')}
-          className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 cursor-pointer transition-colors font-myanmar ${
-            storyTab === 'single'
-              ? 'bg-[#3B82F6] text-white'
-              : 'bg-[#11151E] border border-[#242B3A] text-[#94A3B8] hover:text-white'
-          }`}
-        >
-          <BookOpen className="w-3.5 h-3.5" />
-          <span>Single Story · ဇာတ်လမ်းတစ်ပုဒ်</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setStoryTab('episodes')}
-          className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 cursor-pointer transition-colors font-myanmar ${
-            storyTab === 'episodes'
-              ? 'bg-[#3B82F6] text-white'
-              : 'bg-[#11151E] border border-[#242B3A] text-[#94A3B8] hover:text-white'
-          }`}
-        >
-          <Layers className="w-3.5 h-3.5" />
-          <span>Episodes / အပိုင်းများ</span>
-          {seriesList.length > 0 && (
-            <span className="px-1.5 py-0.5 rounded bg-black/25 text-[10px] font-mono-tabular">
-              {seriesList.length}
-            </span>
-          )}
-        </button>
-      </div>
-
-      {/* Bilingual Error Banner */}
+      {/* Neutral Error Callout (left border status strip) */}
       {errorBox && (
-        <div className="p-4 rounded-xl bg-[#3B1D24] border border-[#7F2D3B] space-y-1.5">
-          <div className="flex items-start gap-2.5">
-            <AlertTriangle className="w-4 h-4 text-[#FCA5A5] shrink-0 mt-0.5" />
-            <div className="space-y-1 flex-1 min-w-0">
-              <div className="text-xs font-semibold text-white">
-                {errorBox.code ? `[${errorBox.code}] ` : ''}
-                {errorBox.en}
-              </div>
-              <div className="text-xs text-[#FCA5A5] font-myanmar">
-                {errorBox.mm}
-              </div>
-              {errorBox.rateLimitUrl && (
-                <div>
-                  <a
-                    href={errorBox.rateLimitUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#93C5FD] hover:text-white underline"
-                  >
-                    Check Gemini Free Tier Quota &amp; Limits: {errorBox.rateLimitUrl} ↗
-                  </a>
+        <div className="bg-[#17181B] border border-[#2C2F34] border-l-[3px] border-l-[#E5534B] rounded-[8px] px-4 py-3 space-y-1.5">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <AlertTriangle
+                className="w-4 h-4 text-[#E5534B] shrink-0 mt-0.5"
+                strokeWidth={1.75}
+              />
+              <div className="space-y-0.5 min-w-0">
+                <div className="text-xs font-semibold text-[#E8E9EB]">
+                  {errorBox.en}
                 </div>
-              )}
-              {errorBox.detail && (
-                <div className="text-[11px] font-mono-tabular text-[#FDA4AF]/90 bg-[#271117] border border-[#5C232D] rounded px-2.5 py-1.5 break-words">
-                  Detail: {errorBox.detail}
+                <div className="text-xs text-[#9A9EA6] font-myanmar">
+                  {errorBox.mm}
                 </div>
-              )}
+              </div>
             </div>
+            {errorBox.rateLimitUrl && (
+              <a
+                href={errorBox.rateLimitUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="studio-btn-secondary px-2.5 py-1 text-[11px] shrink-0"
+              >
+                Quota info
+              </a>
+            )}
           </div>
+          {(errorBox.detail || errorBox.code) && (
+            <details className="pl-6">
+              <summary className="text-[11px] text-[#6B7079] hover:text-[#9A9EA6] cursor-pointer select-none">
+                Details{errorBox.code ? ` (${errorBox.code})` : ''}
+              </summary>
+              {errorBox.detail && (
+                <div className="mt-1.5 text-[11px] font-mono-tabular text-[#9A9EA6] bg-[#0F1012] border border-[#2C2F34] rounded-[6px] px-2.5 py-1.5 break-words">
+                  {errorBox.detail}
+                </div>
+              )}
+            </details>
+          )}
         </div>
       )}
 
@@ -1918,795 +1981,1027 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
         />
       ) : (
         <>
-
-      {/* 1. STORY INPUT & SETTINGS WORKSPACE */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left: Story Text + Book Upload */}
-        <div className="lg:col-span-7 border border-[#1E2430] bg-[#11151E] rounded-xl p-4 sm:p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-sm font-semibold text-white">
-              <BookOpen className="w-4 h-4 text-[#60A5FA]" />
-              <span>1. Story Book / Novel Text Input</span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setStoryText(SAMPLE_SHORT_STORY_MM)}
-                className="px-2.5 py-1 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] text-[11px] text-[#CBD5E1] rounded cursor-pointer"
-              >
-                Load Sample Story (Hare &amp; Tortoise)
-              </button>
-
-              <label className="px-3 py-1.5 bg-[#1D4ED8] hover:bg-[#2563EB] text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 cursor-pointer">
-                {isExtractingDoc ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Upload className="w-3.5 h-3.5" />
-                )}
-                <span>Upload .txt / .docx / .pdf / .epub</span>
-                <input
-                  type="file"
-                  accept=".txt,.docx,.pdf,.epub,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/epub+zip"
-                  onChange={handleDocumentUpload}
-                  className="hidden"
-                />
-              </label>
-            </div>
-          </div>
-
-          {uploadedDocName && (
-            <div className="text-xs text-[#4ADE80] font-mono-tabular">
-              Loaded document: {uploadedDocName}
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-[11px] text-[#94A3B8] mb-1">
-                Story Title (Optional — auto-detected if blank)
-              </label>
-              <input
-                type="text"
-                value={titleHint}
-                onChange={(e) => setTitleHint(e.target.value)}
-                placeholder="e.g. The Hare and the Tortoise"
-                className="w-full px-3 py-2 bg-[#0B0E14] border border-[#242B3A] rounded-lg text-xs text-white focus:outline-none focus:border-[#3B82F6]"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] text-[#94A3B8] mb-1 font-myanmar">
-                မြန်မာခေါင်းစဉ် (Intro Card တွင် ပြသမည်)
-              </label>
-              <input
-                type="text"
-                value={myanmarTitleInput}
-                onChange={(e) => setMyanmarTitleInput(e.target.value)}
-                placeholder="ဥပမာ - ယုန်နှင့်လိပ် ပြေးပွဲ"
-                className="w-full px-3 py-2 bg-[#0B0E14] border border-[#242B3A] rounded-lg text-xs text-white font-myanmar focus:outline-none focus:border-[#3B82F6]"
-              />
-            </div>
-          </div>
-
-          <textarea
-            rows={8}
-            value={storyText}
-            onChange={(e) => setStoryText(e.target.value)}
-            placeholder="Paste your short story, novel chapters, or Burmese tale here..."
-            className="w-full p-3.5 bg-[#0B0E14] border border-[#242B3A] rounded-lg text-sm text-white font-myanmar focus:outline-none focus:border-[#3B82F6]"
-          />
-
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#94A3B8] font-mono-tabular">
-            <div className="flex flex-wrap items-center gap-3">
-              <span>
-                Pages:{' '}
-                <strong className="text-white">
-                  {isEstimatedPageCount ? `~${effectivePageCount}` : effectivePageCount}
-                </strong>
-              </span>
-              <span>
-                Characters:{' '}
-                <strong className="text-white">{storyText.length.toLocaleString()}</strong>
-              </span>
-            </div>
-            <span>
-              Auto-Detected Language:{' '}
-              <strong className="text-[#60A5FA]">{detectedLanguage}</strong>
-            </span>
-          </div>
-
-          {/* Split into Episodes (Multi-Episode Series) */}
-          <div className="pt-3 border-t border-[#1E2430] space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-semibold text-white font-myanmar">
-                <Layers className="w-4 h-4 text-[#60A5FA]" />
-                <span>Split into episodes · အပိုင်းခွဲ ဇာတ်လမ်းတွဲ ဖန်တီးရန်</span>
-              </div>
-              <span className="text-[11px] text-[#94A3B8]">
-                Sequential cliffhangers · Shared Story Bible
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="p-2.5 rounded-lg bg-[#0B0E14] border border-[#242B3A] space-y-1">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-[#94A3B8]">Number of episodes (1–20)</span>
-                  <span className="font-mono-tabular text-white font-semibold">
-                    {episodeSplitCount} ep
+          {/* 1. EDITOR WORKSPACE: LEFT SOURCE PANEL + RIGHT SETTINGS PANELS */}
+          <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            {/* Left Column: Source Panel */}
+            <div className="lg:col-span-7 studio-panel overflow-hidden flex flex-col">
+              <div className="px-4 py-2.5 border-b border-[#2C2F34] bg-[#1F2125] flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <BookOpen className="w-4 h-4 text-[#E8833A]" strokeWidth={1.75} />
+                  <span className="text-xs font-semibold text-[#E8E9EB]">
+                    Source
+                  </span>
+                  <span className="text-[11px] text-[#6B7079] font-myanmar">
+                    မူရင်းဇာတ်လမ်း
                   </span>
                 </div>
-                <input
-                  type="range"
-                  min={1}
-                  max={20}
-                  step={1}
-                  value={episodeSplitCount}
-                  onChange={(e) => setEpisodeSplitCount(Number(e.target.value))}
-                  className="w-full accent-[#3B82F6]"
-                />
-              </div>
 
-              <div className="p-2.5 rounded-lg bg-[#0B0E14] border border-[#242B3A] space-y-1">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-[#94A3B8]">Minutes per episode (1–15)</span>
-                  <span className="font-mono-tabular text-white font-semibold">
-                    {episodeMinutesPerEp} min
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={1}
-                  max={15}
-                  step={1}
-                  value={episodeMinutesPerEp}
-                  onChange={(e) => setEpisodeMinutesPerEp(Number(e.target.value))}
-                  className="w-full accent-[#3B82F6]"
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={handleSplitIntoEpisodes}
-                disabled={isSplittingEpisodes || storyText.trim().length < 20}
-                className="px-4 py-2 bg-[#1D4ED8] hover:bg-[#2563EB] disabled:opacity-50 text-white text-xs font-semibold rounded-lg flex items-center gap-2 cursor-pointer font-myanmar"
-              >
-                {isSplittingEpisodes ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Layers className="w-3.5 h-3.5" />
-                )}
-                <span>
-                  {isSplittingEpisodes
-                    ? 'Splitting book into episodes...'
-                    : `Split into ${episodeSplitCount} Episodes (အပိုင်း ${mmNumber(episodeSplitCount)} ပိုင်း ခွဲမည်)`}
-                </span>
-              </button>
-
-              {seriesList.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => setStoryTab('episodes')}
-                  className="px-3 py-2 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] text-xs text-[#93C5FD] rounded-lg cursor-pointer font-myanmar"
+                  onClick={() => setStoryText(SAMPLE_SHORT_STORY_MM)}
+                  className="text-[11px] text-[#9A9EA6] hover:text-[#E8E9EB] cursor-pointer"
                 >
-                  Open Episodes Tab ({seriesList.length}) →
+                  Load sample story
                 </button>
-              )}
-            </div>
-
-            {splitStatusText && (
-              <div className="text-xs text-[#93C5FD] bg-[#0B0E14] border border-[#1E2430] rounded-lg px-3 py-2">
-                {splitStatusText}
               </div>
-            )}
-          </div>
-        </div>
 
-        {/* Right: Narration & Visual Style Options */}
-        <div className="lg:col-span-5 border border-[#1E2430] bg-[#11151E] rounded-xl p-4 sm:p-5 space-y-4">
-          <div className="text-sm font-semibold text-white">
-            2. Adaptation, Voice &amp; Visual Style
-          </div>
-
-          {/* Adapt vs Exact */}
-          <div className="space-y-1.5">
-            <label className="block text-[11px] text-[#94A3B8]">
-              Narration Mode
-            </label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setAdaptMode('adapt')}
-                className={`p-2.5 rounded-lg border text-left text-xs cursor-pointer transition-colors ${
-                  adaptMode === 'adapt'
-                    ? 'bg-[#17253B] border-[#3B82F6] text-white'
-                    : 'bg-[#0B0E14] border-[#242B3A] text-[#94A3B8] hover:text-white'
-                }`}
-              >
-                <div className="font-semibold">Adapt into Storytelling</div>
-                <div className="text-[11px] opacity-80 font-myanmar">
-                  မြန်မာပုံပြင်စကားပြော ဖန်တီးမည်
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setAdaptMode('exact')}
-                className={`p-2.5 rounded-lg border text-left text-xs cursor-pointer transition-colors ${
-                  adaptMode === 'exact'
-                    ? 'bg-[#17253B] border-[#3B82F6] text-white'
-                    : 'bg-[#0B0E14] border-[#242B3A] text-[#94A3B8] hover:text-white'
-                }`}
-              >
-                <div className="font-semibold">Use My Text Exactly</div>
-                <div className="text-[11px] opacity-80 font-myanmar">
-                  မူရင်းစာသားအတိုင်း အတိအကျသုံးမည်
-                </div>
-              </button>
-            </div>
-          </div>
-
-          {/* Target Length Slider (1-20 min, default 5) */}
-          <div className="space-y-1">
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-[#94A3B8]">Target Video Length</span>
-              <span className="font-mono-tabular text-white font-semibold">
-                {targetMinutes} min ({targetMinutes * 60}s)
-              </span>
-            </div>
-            <input
-              type="range"
-              min={1}
-              max={20}
-              step={1}
-              value={targetMinutes}
-              onChange={(e) => setTargetMinutes(Number(e.target.value))}
-              className="w-full accent-[#3B82F6]"
-            />
-          </div>
-
-          {/* Narrator Voice + Aspect Ratio */}
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <div className="flex items-center justify-between gap-2 mb-1">
-                <label className="block text-[11px] text-[#94A3B8]">
-                  Narrator Voice
-                </label>
-                <span
-                  className={`px-1.5 py-0.5 rounded text-[10px] font-mono-tabular border ${
-                    ttsEngine === 'gemini'
-                      ? 'bg-[#2A1D12] border-[#D97706]/60 text-[#FBBF24]'
-                      : 'bg-[#0F241B] border-[#16A34A]/60 text-[#4ADE80]'
-                  }`}
-                >
-                  {ttsEngine === 'gemini' ? 'Gemini TTS' : 'Edge TTS'}
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                {(['my-MM-ThihaNeural', 'my-MM-NilarNeural'] as EdgeVoiceId[]).map(
-                  (vid) => (
-                    <button
-                      key={vid}
-                      type="button"
-                      onClick={() => setVoicePersona(vid)}
-                      className={`py-2 px-2 rounded border text-xs font-medium cursor-pointer ${
-                        voicePersona === vid
-                          ? 'bg-[#3B82F6] border-[#3B82F6] text-white'
-                          : 'bg-[#0B0E14] border-[#242B3A] text-[#94A3B8]'
-                      }`}
-                    >
-                      {vid.includes('Thiha') ? 'Thiha (M)' : 'Nilar (F)'}
-                    </button>
-                  )
-                )}
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-[11px] text-[#94A3B8] mb-1">
-                Aspect Ratio
-              </label>
-              <div className="grid grid-cols-2 gap-1.5">
-                {(['16:9', '9:16'] as const).map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => setAspectRatio(r)}
-                    className={`py-2 px-2 rounded border text-xs font-mono-tabular font-semibold cursor-pointer ${
-                      aspectRatio === r
-                        ? 'bg-[#3B82F6] border-[#3B82F6] text-white'
-                        : 'bg-[#0B0E14] border-[#242B3A] text-[#94A3B8]'
-                    }`}
-                  >
-                    {r}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* Visual Style Presets + Custom Box */}
-          <div className="space-y-2">
-            <label className="block text-[11px] text-[#94A3B8]">
-              Visual Style Preset
-            </label>
-            <div className="grid grid-cols-2 gap-1.5">
-              {VISUAL_STYLE_PRESETS.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => setStylePreset(preset.id)}
-                  className={`p-2 rounded-lg border text-left text-xs cursor-pointer transition-colors ${
-                    stylePreset === preset.id
-                      ? 'bg-[#17253B] border-[#3B82F6] text-white'
-                      : 'bg-[#0B0E14] border-[#242B3A] text-[#CBD5E1] hover:border-[#334155]'
-                  }`}
-                >
-                  <div className="font-semibold truncate">{preset.label}</div>
-                  <div className="text-[10px] text-[#94A3B8] font-myanmar truncate">
-                    {preset.labelMm}
+              <div className="p-4 space-y-3">
+                {/* Dashed 1px upload dropzone */}
+                <label className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 border border-dashed border-[#2C2F34] hover:border-[#E8833A]/70 bg-[#0F1012] rounded-[8px] cursor-pointer transition-colors">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {isExtractingDoc ? (
+                      <Loader2
+                        className="w-4 h-4 text-[#E8833A] animate-spin shrink-0"
+                        strokeWidth={1.75}
+                      />
+                    ) : (
+                      <Upload
+                        className="w-4 h-4 text-[#9A9EA6] shrink-0"
+                        strokeWidth={1.75}
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <div className="text-xs font-medium text-[#E8E9EB] truncate">
+                        {uploadedDocName
+                          ? `Loaded: ${uploadedDocName}`
+                          : 'Drop or browse story document (.txt, .docx, .pdf, .epub)'}
+                      </div>
+                      <div className="text-[11px] text-[#6B7079] font-myanmar">
+                        စာအုပ်ဖိုင် ထည့်သွင်းရန် နှိပ်ပါ
+                      </div>
+                    </div>
                   </div>
-                </button>
-              ))}
-            </div>
-
-            <input
-              type="text"
-              value={customStyleText}
-              onChange={(e) => setCustomStyleText(e.target.value)}
-              placeholder="Optional custom visual style notes (e.g. golden sunset, Ghibli forest, misty rain)..."
-              className="w-full px-3 py-2 bg-[#0B0E14] border border-[#242B3A] rounded-lg text-xs text-white focus:outline-none focus:border-[#3B82F6]"
-            />
-          </div>
-
-          <button
-            type="button"
-            onClick={handleGenerateStoryboard}
-            disabled={isBuildingStoryboard}
-            className="w-full py-3 px-4 bg-[#3B82F6] hover:bg-[#2563EB] disabled:opacity-50 text-white text-xs sm:text-sm font-semibold rounded-lg flex items-center justify-center gap-2 cursor-pointer"
-          >
-            {isBuildingStoryboard ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <Sparkles className="w-4 h-4" />
-            )}
-            <span>
-              {isBuildingStoryboard
-                ? 'Building Story Bible & Storyboard...'
-                : 'Generate Story Bible & Storyboard'}
-            </span>
-          </button>
-
-          {storyboardStatusText && (
-            <div className="text-xs text-[#93C5FD] bg-[#0B0E14] border border-[#1E2430] rounded-lg px-3 py-2">
-              {storyboardStatusText}
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* 2. STORY BIBLE EDITOR (Editable before generating images) */}
-      {(storyBible.characters.length > 0 || scenes.length > 0) && (
-        <section className="border border-[#1E2430] bg-[#11151E] rounded-xl p-4 sm:p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-base sm:text-lg font-bold text-white">
-                Story Bible (Editable Character &amp; World Consistency)
-              </h2>
-              <p className="text-xs text-[#94A3B8]">
-                Review or refine character descriptions, era, locations, and global style before generating scene images.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  setStoryBible((prev) => ({
-                    ...prev,
-                    characters: [
-                      ...prev.characters,
-                      {
-                        id: `char_${Date.now()}`,
-                        name: 'New Character',
-                        age: 'Young',
-                        visualDescription: 'Describe face, hair/fur, outfit, and exact colours...',
-                      },
-                    ],
-                  }))
-                }
-                className="px-3 py-1.5 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] text-xs text-white rounded-lg flex items-center gap-1 cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add Character</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleSyncBibleToScenePrompts}
-                className="px-3 py-1.5 bg-[#1E293B] hover:bg-[#28354C] border border-[#3B82F6]/40 text-xs font-medium text-[#60A5FA] rounded-lg cursor-pointer"
-              >
-                Apply Story Bible to Scene Prompts
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div className="md:col-span-2">
-              <label className="block text-[11px] text-[#94A3B8] mb-1">
-                Global Style Line (Included in every image prompt)
-              </label>
-              <input
-                type="text"
-                value={storyBible.globalStyleLine}
-                onChange={(e) =>
-                  setStoryBible((prev) => ({
-                    ...prev,
-                    globalStyleLine: e.target.value,
-                  }))
-                }
-                className="w-full px-3 py-2 bg-[#0B0E14] border border-[#242B3A] rounded-lg text-xs text-white focus:outline-none focus:border-[#3B82F6]"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] text-[#94A3B8] mb-1">
-                Era / Setting Atmosphere
-              </label>
-              <input
-                type="text"
-                value={storyBible.era}
-                onChange={(e) =>
-                  setStoryBible((prev) => ({ ...prev, era: e.target.value }))
-                }
-                className="w-full px-3 py-2 bg-[#0B0E14] border border-[#242B3A] rounded-lg text-xs text-white focus:outline-none focus:border-[#3B82F6]"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-[11px] text-[#94A3B8] mb-1">
-              Locations (comma-separated)
-            </label>
-            <input
-              type="text"
-              value={storyBible.locations.join(', ')}
-              onChange={(e) =>
-                setStoryBible((prev) => ({
-                  ...prev,
-                  locations: e.target.value
-                    .split(',')
-                    .map((s) => s.trim())
-                    .filter(Boolean),
-                }))
-              }
-              className="w-full px-3 py-2 bg-[#0B0E14] border border-[#242B3A] rounded-lg text-xs text-white focus:outline-none focus:border-[#3B82F6]"
-            />
-          </div>
-
-          {/* Characters Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-            {storyBible.characters.map((char, cIdx) => (
-              <div
-                key={char.id}
-                className="p-3 bg-[#0B0E14] border border-[#1E2430] rounded-lg space-y-2"
-              >
-                <div className="flex items-center justify-between gap-2">
+                  <span className="studio-btn-secondary px-2.5 py-1 text-[11px] shrink-0 text-center">
+                    {isExtractingDoc ? 'Reading...' : 'Choose file'}
+                  </span>
                   <input
-                    type="text"
-                    value={char.name}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setStoryBible((prev) => ({
-                        ...prev,
-                        characters: prev.characters.map((c, i) =>
-                          i === cIdx ? { ...c, name: val } : c
-                        ),
-                      }));
-                    }}
-                    placeholder="Character Name"
-                    className="flex-1 px-2 py-1 bg-[#11151E] border border-[#242B3A] rounded text-xs font-semibold text-white"
+                    type="file"
+                    accept=".txt,.docx,.pdf,.epub,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/epub+zip"
+                    onChange={handleDocumentUpload}
+                    className="hidden"
                   />
-                  <input
-                    type="text"
-                    value={char.age}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setStoryBible((prev) => ({
-                        ...prev,
-                        characters: prev.characters.map((c, i) =>
-                          i === cIdx ? { ...c, age: val } : c
-                        ),
-                      }));
-                    }}
-                    placeholder="Age"
-                    className="w-20 px-2 py-1 bg-[#11151E] border border-[#242B3A] rounded text-xs text-[#93C5FD]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setStoryBible((prev) => ({
-                        ...prev,
-                        characters: prev.characters.filter((_, i) => i !== cIdx),
-                      }))
-                    }
-                    className="text-[#64748B] hover:text-[#F87171] cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                </label>
+
+                {/* Title Inputs */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] text-[#9A9EA6] mb-1">
+                      English title <span className="text-[#6B7079]">(optional)</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={titleHint}
+                      onChange={(e) => setTitleHint(e.target.value)}
+                      placeholder="Auto-detected if blank"
+                      className="studio-input"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] text-[#9A9EA6] mb-1 font-myanmar">
+                      Myanmar title <span className="text-[#6B7079]">· မြန်မာခေါင်းစဉ်</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={myanmarTitleInput}
+                      onChange={(e) => setMyanmarTitleInput(e.target.value)}
+                      placeholder="ဥပမာ - ယုန်နှင့်လိပ် ပြေးပွဲ"
+                      className="studio-input font-myanmar"
+                    />
+                  </div>
                 </div>
 
+                {/* Story Textarea */}
                 <textarea
-                  rows={3}
-                  value={char.visualDescription}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setStoryBible((prev) => ({
-                      ...prev,
-                      characters: prev.characters.map((c, i) =>
-                        i === cIdx ? { ...c, visualDescription: val } : c
-                      ),
-                    }));
-                  }}
-                  placeholder="Fixed visual description (face, hair/fur, outfit, exact colors)"
-                  className="w-full p-2 bg-[#11151E] border border-[#242B3A] rounded text-xs text-[#CBD5E1] focus:outline-none focus:border-[#3B82F6]"
+                  rows={8}
+                  value={storyText}
+                  onChange={(e) => setStoryText(e.target.value)}
+                  placeholder="Paste your short story, novel chapters, or Burmese tale here..."
+                  className="studio-input font-myanmar leading-relaxed resize-y"
                 />
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
 
-      {/* 3. STORYBOARD EDITOR & BATCH GENERATION BAR */}
-      {scenes.length > 0 && (
-        <section className="space-y-4">
-          <div className="border border-[#1E2430] bg-[#11151E] rounded-xl p-4 sm:p-5 space-y-4">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-              <div className="space-y-1">
-                <h2 className="text-base sm:text-lg font-bold text-white font-myanmar">
-                  Storyboard Scenes ({scenes.length} scenes · Est.{' '}
-                  <span className="font-mono-tabular">
-                    {formatShortTime(totalEstimatedDurationSec)}
-                  </span>
-                  )
-                </h2>
-                <p className="text-xs text-[#94A3B8]">
-                  Drag cards to reorder, edit Burmese narration or image prompts, generate AI visuals (3 at a time), synthesize TTS, and export MP4 with 0.5s crossfades.
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleGenerateAllImages}
-                  disabled={isGeneratingImages}
-                  className="px-3.5 py-2 bg-[#3B82F6] hover:bg-[#2563EB] disabled:opacity-50 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 cursor-pointer"
-                >
-                  {isGeneratingImages ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <ImageIcon className="w-3.5 h-3.5" />
-                  )}
+                {/* Small grey meta: Pages, Chars, Language */}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#6B7079] font-mono-tabular">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span>
+                      Pages:{' '}
+                      <span className="text-[#9A9EA6]">
+                        {isEstimatedPageCount ? `~${effectivePageCount}` : effectivePageCount}
+                      </span>
+                    </span>
+                    <span>
+                      Characters:{' '}
+                      <span className="text-[#9A9EA6]">
+                        {storyText.length.toLocaleString()}
+                      </span>
+                    </span>
+                  </div>
                   <span>
-                    {isGeneratingImages
-                      ? `Generating (${imageGenProgress.done}/${imageGenProgress.total})...`
-                      : 'Generate All Images (3x Parallel)'}
+                    Language: <span className="text-[#9A9EA6]">{detectedLanguage}</span>
                   </span>
-                </button>
+                </div>
 
-                <button
-                  type="button"
-                  onClick={handleSynthesizeAllSceneTts}
-                  disabled={isSynthesizingAllTts}
-                  className="px-3.5 py-2 bg-[#1E293B] hover:bg-[#28354C] disabled:opacity-50 border border-[#3B82F6]/40 text-[#93C5FD] text-xs font-semibold rounded-lg flex items-center gap-1.5 cursor-pointer"
-                >
-                  {isSynthesizingAllTts ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Volume2 className="w-3.5 h-3.5" />
-                  )}
-                  <span>
-                    {isSynthesizingAllTts ? 'Synthesizing TTS...' : 'Generate All Burmese TTS'}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleAddBlankScene}
-                  className="px-3 py-2 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] text-xs text-white rounded-lg flex items-center gap-1 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add Scene</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleOneClickRenderMp4}
-                  className="px-4 py-2 bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Film className="w-3.5 h-3.5" />
-                  <span>Render &amp; Download MP4</span>
-                </button>
-              </div>
-            </div>
-
-            {(isGeneratingImages || imageGenProgress.stage || ttsProgressText || veoPaidDisabledReason) && (
-              <div className="space-y-2">
-                {imageGenProgress.total > 0 && (
-                  <div className="p-3 rounded-lg bg-[#0B0E14] border border-[#1E2430] space-y-1.5">
-                    <div className="flex items-center justify-between text-xs text-[#93C5FD] font-mono-tabular">
-                      <span>{imageGenProgress.stage}</span>
-                      <span>
-                        {imageGenProgress.done}/{imageGenProgress.total}
+                {/* Split into episodes controls */}
+                <div className="pt-3 border-t border-[#2C2F34] space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-medium text-[#E8E9EB]">
+                      <Layers className="w-3.5 h-3.5 text-[#E8833A]" strokeWidth={1.75} />
+                      <span>Split into episodes</span>
+                      <span className="text-[11px] text-[#6B7079] font-myanmar">
+                        · အပိုင်းခွဲ ဇာတ်လမ်းတွဲ
                       </span>
                     </div>
-                    <div className="w-full h-1.5 bg-[#161C28] rounded-full overflow-hidden">
-                      <div
-                        style={{
-                          width: `${Math.round(
-                            (imageGenProgress.done / Math.max(1, imageGenProgress.total)) * 100
-                          )}%`,
-                        }}
-                        className="h-full bg-[#3B82F6] transition-all duration-200"
+                    <span className="text-[11px] text-[#6B7079]">
+                      Sequential cliffhangers · Shared Story Bible
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="p-2.5 rounded-[6px] bg-[#0F1012] border border-[#2C2F34] space-y-1">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-[#9A9EA6]">Episodes (1–20)</span>
+                        <span className="font-mono-tabular text-[#E8E9EB]">
+                          {episodeSplitCount} ep
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={1}
+                        max={20}
+                        step={1}
+                        value={episodeSplitCount}
+                        onChange={(e) => setEpisodeSplitCount(Number(e.target.value))}
+                        className="w-full accent-[#E8833A]"
+                      />
+                    </div>
+
+                    <div className="p-2.5 rounded-[6px] bg-[#0F1012] border border-[#2C2F34] space-y-1">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-[#9A9EA6]">Length per episode (1–15 min)</span>
+                        <span className="font-mono-tabular text-[#E8E9EB]">
+                          {episodeMinutesPerEp} min
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={1}
+                        max={15}
+                        step={1}
+                        value={episodeMinutesPerEp}
+                        onChange={(e) => setEpisodeMinutesPerEp(Number(e.target.value))}
+                        className="w-full accent-[#E8833A]"
                       />
                     </div>
                   </div>
-                )}
 
-                {ttsProgressText && (
-                  <div className="px-3 py-2 rounded-lg bg-[#0B0E14] border border-[#1E2430] text-xs text-[#4ADE80] font-mono-tabular">
-                    {ttsProgressText}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleSplitIntoEpisodes}
+                      disabled={isSplittingEpisodes || storyText.trim().length < 20}
+                      className="studio-btn-secondary px-3 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
+                    >
+                      {isSplittingEpisodes ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#E8833A]" strokeWidth={1.75} />
+                      ) : (
+                        <Layers className="w-3.5 h-3.5 text-[#E8833A]" strokeWidth={1.75} />
+                      )}
+                      <span>
+                        {isSplittingEpisodes
+                          ? 'Splitting book into episodes...'
+                          : `Split into ${episodeSplitCount} episodes`}
+                      </span>
+                    </button>
+
+                    {seriesList.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setStoryTab('episodes')}
+                        className="studio-btn-ghost px-2.5 py-1.5 text-xs text-[#E8833A] cursor-pointer"
+                      >
+                        Open Episodes ({seriesList.length})
+                      </button>
+                    )}
                   </div>
-                )}
 
-                {veoPaidDisabledReason && (
-                  <div className="px-3 py-2 rounded-lg bg-[#1A1D29] border border-[#2D3548] text-xs text-[#CBD5E1]">
-                    Veo 3 scene video clips: {veoPaidDisabledReason}
+                  {splitStatusText && (
+                    <div className="text-xs text-[#9A9EA6] bg-[#0F1012] border border-[#2C2F34] border-l-[3px] border-l-[#E8833A] rounded-[6px] px-3 py-1.5">
+                      {splitStatusText}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Right Column: Clean Collapsible Settings Panels */}
+            <div className="lg:col-span-5 studio-panel overflow-hidden divide-y divide-[#2C2F34]">
+              <div className="px-4 py-2.5 bg-[#1F2125] flex items-center justify-between">
+                <span className="text-xs font-semibold text-[#E8E9EB]">
+                  Settings
+                </span>
+                <span className="text-[11px] text-[#6B7079] font-mono-tabular">
+                  {aspectRatio} · {targetMinutes}m
+                </span>
+              </div>
+
+              {/* Section: Adaptation */}
+              <div className="px-4 py-3 space-y-2.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setOpenSections((prev) => ({
+                      ...prev,
+                      adaptation: !prev.adaptation,
+                    }))
+                  }
+                  className="w-full flex items-center justify-between text-xs font-medium text-[#E8E9EB] cursor-pointer"
+                >
+                  <span>Adaptation</span>
+                  {openSections.adaptation ? (
+                    <ChevronUp className="w-3.5 h-3.5 text-[#6B7079]" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5 text-[#6B7079]" />
+                  )}
+                </button>
+
+                {openSections.adaptation && (
+                  <div className="space-y-1.5">
+                    <div className="grid grid-cols-2 bg-[#0F1012] border border-[#2C2F34] rounded-[6px] p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setAdaptMode('adapt')}
+                        className={`py-1.5 px-2 rounded-[4px] text-xs cursor-pointer transition-colors ${
+                          adaptMode === 'adapt'
+                            ? 'bg-[#E8833A] text-[#120E0B] font-semibold'
+                            : 'text-[#9A9EA6] hover:text-[#E8E9EB]'
+                        }`}
+                      >
+                        Adapt storytelling
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAdaptMode('exact')}
+                        className={`py-1.5 px-2 rounded-[4px] text-xs cursor-pointer transition-colors ${
+                          adaptMode === 'exact'
+                            ? 'bg-[#E8833A] text-[#120E0B] font-semibold'
+                            : 'text-[#9A9EA6] hover:text-[#E8E9EB]'
+                        }`}
+                      >
+                        Exact source text
+                      </button>
+                    </div>
+                    <div className="text-[11px] text-[#6B7079] font-myanmar">
+                      {adaptMode === 'adapt'
+                        ? 'မြန်မာပုံပြင်စကားပြော ဖန်တီးမည်'
+                        : 'မူရင်းစာသားအတိုင်း အတိအကျသုံးမည်'}
+                    </div>
                   </div>
                 )}
               </div>
-            )}
-          </div>
 
-          {/* Grid of Editable Scene Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-            {scenes.map((scene, idx) => {
-              const isPreviewing = previewingSceneId === scene.id;
-              const isRegen = regeneratingSceneId === scene.id;
-              const isAnimVeo = animatingVeoSceneId === scene.id;
-              const isGenPending = scene.imageStatus === 'generating' || isRegen;
-
-              return (
-                <article
-                  key={`${scene.id}-${idx}`}
-                  draggable
-                  onDragStart={() => setDraggedIdx(idx)}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={() => {
-                    if (draggedIdx !== null) {
-                      handleReorderScene(draggedIdx, idx);
-                    }
-                    setDraggedIdx(null);
-                  }}
-                  className="border border-[#1E2430] bg-[#11151E] rounded-xl overflow-hidden flex flex-col justify-between"
+              {/* Section: Voice */}
+              <div className="px-4 py-3 space-y-2.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setOpenSections((prev) => ({ ...prev, voice: !prev.voice }))
+                  }
+                  className="w-full flex items-center justify-between text-xs font-medium text-[#E8E9EB] cursor-pointer"
                 >
-                  <div>
-                    {/* Visual Frame Preview (Veo Clip, Generated Image, or Styled Gradient Placeholder) */}
-                    <div
-                      className={`relative bg-[#07090E] overflow-hidden ${
-                        aspectRatio === '9:16' ? 'aspect-[9/12] max-h-80 mx-auto w-full' : 'aspect-video'
-                      }`}
+                  <div className="flex items-center gap-2">
+                    <span>Voice</span>
+                    <span className="text-[10px] font-mono-tabular text-[#6B7079]">
+                      {ttsEngine === 'gemini' ? 'Gemini TTS' : 'Edge TTS'}
+                    </span>
+                  </div>
+                  {openSections.voice ? (
+                    <ChevronUp className="w-3.5 h-3.5 text-[#6B7079]" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5 text-[#6B7079]" />
+                  )}
+                </button>
+
+                {openSections.voice && (
+                  <div className="grid grid-cols-2 bg-[#0F1012] border border-[#2C2F34] rounded-[6px] p-0.5">
+                    {(['my-MM-ThihaNeural', 'my-MM-NilarNeural'] as EdgeVoiceId[]).map(
+                      (vid) => (
+                        <button
+                          key={vid}
+                          type="button"
+                          onClick={() => setVoicePersona(vid)}
+                          className={`py-1.5 px-2 rounded-[4px] text-xs cursor-pointer transition-colors ${
+                            voicePersona === vid
+                              ? 'bg-[#E8833A] text-[#120E0B] font-semibold'
+                              : 'text-[#9A9EA6] hover:text-[#E8E9EB]'
+                          }`}
+                        >
+                          {vid.includes('Thiha') ? 'Thiha (Male)' : 'Nilar (Female)'}
+                        </button>
+                      )
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Section: Visual style */}
+              <div className="px-4 py-3 space-y-2.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setOpenSections((prev) => ({
+                      ...prev,
+                      visualStyle: !prev.visualStyle,
+                    }))
+                  }
+                  className="w-full flex items-center justify-between text-xs font-medium text-[#E8E9EB] cursor-pointer"
+                >
+                  <span>Visual style</span>
+                  {openSections.visualStyle ? (
+                    <ChevronUp className="w-3.5 h-3.5 text-[#6B7079]" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5 text-[#6B7079]" />
+                  )}
+                </button>
+
+                {openSections.visualStyle && (
+                  <div className="space-y-2">
+                    <select
+                      value={stylePreset}
+                      onChange={(e) => setStylePreset(e.target.value)}
+                      className="studio-select font-myanmar"
+                      aria-label="Visual style preset"
                     >
-                      {scene.veoClipUrl ? (
-                        <video
-                          src={scene.veoClipUrl}
-                          controls
-                          loop
-                          muted
-                          className="w-full h-full object-cover"
-                        />
-                      ) : scene.imageUrl ? (
-                        <img
-                          src={scene.imageUrl}
-                          alt={`Scene ${idx + 1}`}
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <div className="w-full h-full bg-gradient-to-br from-[#0F172A] via-[#1E293B] to-[#0B0E14] flex flex-col items-center justify-center p-4 text-center space-y-2">
-                          <ImageIcon className="w-7 h-7 text-[#60A5FA]/70" />
-                          <div className="text-xs font-semibold text-white">
-                            Scene {idx + 1} · {scene.shotType || 'medium'} ({scene.motion || 'zoom-in'})
-                          </div>
-                          <div className="text-[11px] text-[#94A3B8] font-myanmar line-clamp-2">
-                            {scene.translation}
-                          </div>
-                        </div>
-                      )}
+                      {VISUAL_STYLE_PRESETS.map((preset) => (
+                        <option key={preset.id} value={preset.id}>
+                          {preset.label} · {preset.labelMm}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      value={customStyleText}
+                      onChange={(e) => setCustomStyleText(e.target.value)}
+                      placeholder="Custom visual style notes (optional)..."
+                      className="studio-input"
+                    />
+                  </div>
+                )}
+              </div>
 
-                      {isGenPending && (
-                        <div className="absolute inset-0 bg-black/70 flex flex-col items-center justify-center gap-2 text-xs text-white">
-                          <Loader2 className="w-5 h-5 animate-spin text-[#60A5FA]" />
-                          <span>Generating scene image...</span>
-                        </div>
-                      )}
+              {/* Section: Aspect */}
+              <div className="px-4 py-3 space-y-2.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setOpenSections((prev) => ({ ...prev, aspect: !prev.aspect }))
+                  }
+                  className="w-full flex items-center justify-between text-xs font-medium text-[#E8E9EB] cursor-pointer"
+                >
+                  <span>Aspect</span>
+                  {openSections.aspect ? (
+                    <ChevronUp className="w-3.5 h-3.5 text-[#6B7079]" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5 text-[#6B7079]" />
+                  )}
+                </button>
 
-                      <div className="absolute top-2 left-2 right-2 flex items-center justify-between gap-2 text-[11px] font-mono-tabular">
-                        <span className="px-2 py-0.5 rounded bg-black/75 text-white flex items-center gap-1 cursor-grab">
-                          <GripVertical className="w-3 h-3 text-[#94A3B8]" />
-                          Scene {idx + 1} · {scene.ttsDuration.toFixed(1)}s
-                        </span>
+                {openSections.aspect && (
+                  <div className="grid grid-cols-2 bg-[#0F1012] border border-[#2C2F34] rounded-[6px] p-0.5">
+                    {(['16:9', '9:16'] as const).map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => setAspectRatio(r)}
+                        className={`py-1.5 px-2 rounded-[4px] text-xs font-mono-tabular cursor-pointer transition-colors ${
+                          aspectRatio === r
+                            ? 'bg-[#E8833A] text-[#120E0B] font-semibold'
+                            : 'text-[#9A9EA6] hover:text-[#E8E9EB]'
+                        }`}
+                      >
+                        {r === '16:9' ? '16:9 Landscape' : '9:16 Vertical'}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
 
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => handleReorderScene(idx, idx - 1)}
-                            disabled={idx === 0}
-                            title="Move earlier"
-                            className="p-1 rounded bg-black/75 text-[#CBD5E1] hover:text-white disabled:opacity-30 cursor-pointer"
-                          >
-                            <ArrowUp className="w-3 h-3" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleReorderScene(idx, idx + 1)}
-                            disabled={idx === scenes.length - 1}
-                            title="Move later"
-                            className="p-1 rounded bg-black/75 text-[#CBD5E1] hover:text-white disabled:opacity-30 cursor-pointer"
-                          >
-                            <ArrowDown className="w-3 h-3" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const next = scenes.filter((_, i) => i !== idx);
-                              persistStoryUpdates(next, storyBible);
+              {/* Section: Duration */}
+              <div className="px-4 py-3 space-y-2.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setOpenSections((prev) => ({
+                      ...prev,
+                      duration: !prev.duration,
+                    }))
+                  }
+                  className="w-full flex items-center justify-between text-xs font-medium text-[#E8E9EB] cursor-pointer"
+                >
+                  <span>Duration</span>
+                  {openSections.duration ? (
+                    <ChevronUp className="w-3.5 h-3.5 text-[#6B7079]" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5 text-[#6B7079]" />
+                  )}
+                </button>
+
+                {openSections.duration && (
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-[#9A9EA6]">Target video length</span>
+                      <span className="font-mono-tabular text-[#E8E9EB]">
+                        {targetMinutes} min ({targetMinutes * 60}s)
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={1}
+                      max={20}
+                      step={1}
+                      value={targetMinutes}
+                      onChange={(e) => setTargetMinutes(Number(e.target.value))}
+                      className="w-full accent-[#E8833A]"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* Generate Action */}
+              <div className="p-4 space-y-2.5 bg-[#17181B]">
+                <button
+                  type="button"
+                  onClick={handleGenerateStoryboard}
+                  disabled={isBuildingStoryboard}
+                  className="w-full py-2.5 px-4 studio-btn-primary text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                >
+                  {isBuildingStoryboard ? (
+                    <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.75} />
+                  ) : (
+                    <Film className="w-4 h-4" strokeWidth={1.75} />
+                  )}
+                  <span>
+                    {isBuildingStoryboard
+                      ? 'Building Story Bible & Storyboard...'
+                      : 'Generate Story Bible & Storyboard'}
+                  </span>
+                </button>
+
+                {storyboardStatusText && (
+                  <div className="text-xs text-[#9A9EA6] bg-[#0F1012] border border-[#2C2F34] border-l-[3px] border-l-[#E8833A] rounded-[6px] px-3 py-1.5">
+                    {storyboardStatusText}
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+
+          {/* 2. COLLAPSIBLE STORY BIBLE EDITOR */}
+          {(storyBible.characters.length > 0 || scenes.length > 0) && (
+            <section className="studio-panel overflow-hidden">
+              <div className="px-4 py-2.5 bg-[#1F2125] flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsBibleExpanded((prev) => !prev)}
+                  className="flex items-center gap-2 text-left cursor-pointer"
+                >
+                  {isBibleExpanded ? (
+                    <ChevronUp className="w-4 h-4 text-[#9A9EA6]" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-[#9A9EA6]" />
+                  )}
+                  <span className="text-xs font-semibold text-[#E8E9EB]">
+                    Story Bible
+                  </span>
+                  <span className="text-[11px] font-mono-tabular text-[#6B7079]">
+                    {storyBible.characters.length} characters · {storyBible.locations.length} locations
+                  </span>
+                </button>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsBibleExpanded(true);
+                      setStoryBible((prev) => ({
+                        ...prev,
+                        characters: [
+                          ...prev.characters,
+                          {
+                            id: `char_${Date.now()}`,
+                            name: 'New Character',
+                            age: 'Young',
+                            visualDescription:
+                              'Describe face, hair/fur, outfit, and exact colours...',
+                          },
+                        ],
+                      }));
+                    }}
+                    className="studio-btn-secondary px-2.5 py-1 text-[11px] flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>Add character</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleSyncBibleToScenePrompts}
+                    className="studio-btn-secondary px-2.5 py-1 text-[11px] text-[#E8833A] cursor-pointer"
+                  >
+                    Apply to prompts
+                  </button>
+                </div>
+              </div>
+
+              {isBibleExpanded && (
+                <div className="p-4 border-t border-[#2C2F34] space-y-3">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div className="md:col-span-2">
+                      <label className="block text-[11px] text-[#9A9EA6] mb-1">
+                        Global style line
+                      </label>
+                      <input
+                        type="text"
+                        value={storyBible.globalStyleLine}
+                        onChange={(e) =>
+                          setStoryBible((prev) => ({
+                            ...prev,
+                            globalStyleLine: e.target.value,
+                          }))
+                        }
+                        className="studio-input"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] text-[#9A9EA6] mb-1">
+                        Era / atmosphere
+                      </label>
+                      <input
+                        type="text"
+                        value={storyBible.era}
+                        onChange={(e) =>
+                          setStoryBible((prev) => ({ ...prev, era: e.target.value }))
+                        }
+                        className="studio-input"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] text-[#9A9EA6] mb-1">
+                      Locations (comma-separated)
+                    </label>
+                    <input
+                      type="text"
+                      value={storyBible.locations.join(', ')}
+                      onChange={(e) =>
+                        setStoryBible((prev) => ({
+                          ...prev,
+                          locations: e.target.value
+                            .split(',')
+                            .map((s) => s.trim())
+                            .filter(Boolean),
+                        }))
+                      }
+                      className="studio-input"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {storyBible.characters.map((char, cIdx) => (
+                      <div
+                        key={char.id}
+                        className="p-2.5 bg-[#0F1012] border border-[#2C2F34] rounded-[6px] space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <input
+                            type="text"
+                            value={char.name}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setStoryBible((prev) => ({
+                                ...prev,
+                                characters: prev.characters.map((c, i) =>
+                                  i === cIdx ? { ...c, name: val } : c
+                                ),
+                              }));
                             }}
-                            title="Delete scene"
-                            className="p-1 rounded bg-black/75 text-[#FCA5A5] hover:text-white cursor-pointer"
+                            placeholder="Character name"
+                            className="studio-input py-1 px-2 text-xs font-semibold flex-1"
+                          />
+                          <input
+                            type="text"
+                            value={char.age}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setStoryBible((prev) => ({
+                                ...prev,
+                                characters: prev.characters.map((c, i) =>
+                                  i === cIdx ? { ...c, age: val } : c
+                                ),
+                              }));
+                            }}
+                            placeholder="Age"
+                            className="studio-input py-1 px-2 text-xs text-[#E8833A] w-20"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setStoryBible((prev) => ({
+                                ...prev,
+                                characters: prev.characters.filter((_, i) => i !== cIdx),
+                              }))
+                            }
+                            className="text-[#6B7079] hover:text-[#E5534B] cursor-pointer p-1"
+                            aria-label="Remove character"
                           >
-                            <Trash2 className="w-3 h-3" />
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </div>
+
+                        <textarea
+                          rows={2}
+                          value={char.visualDescription}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setStoryBible((prev) => ({
+                              ...prev,
+                              characters: prev.characters.map((c, i) =>
+                                i === cIdx ? { ...c, visualDescription: val } : c
+                              ),
+                            }));
+                          }}
+                          placeholder="Visual description (face, outfit, colors)"
+                          className="studio-input py-1.5 px-2 text-xs text-[#9A9EA6]"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* 3. STORYBOARD WORKSPACE: FILMSTRIP + RIGHT INSPECTOR */}
+          {scenes.length > 0 && (
+            <section className="space-y-3">
+              {/* Batch Generation Toolbar */}
+              <div className="studio-panel p-3.5 space-y-2.5">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div className="flex items-baseline gap-2.5">
+                    <h2 className="text-sm font-semibold text-[#E8E9EB]">
+                      Storyboard
+                    </h2>
+                    <span className="text-xs text-[#9A9EA6] font-mono-tabular">
+                      {scenes.length} scenes · {formatShortTime(totalEstimatedDurationSec)}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleGenerateAllImages}
+                      disabled={isGeneratingImages}
+                      className="studio-btn-primary px-3 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      {isGeneratingImages ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.75} />
+                      ) : (
+                        <ImageIcon className="w-3.5 h-3.5" strokeWidth={1.75} />
+                      )}
+                      <span>
+                        {isGeneratingImages
+                          ? `Generating (${imageGenProgress.done}/${imageGenProgress.total})...`
+                          : 'Generate all images'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleSynthesizeAllSceneTts}
+                      disabled={isSynthesizingAllTts}
+                      className="studio-btn-secondary px-3 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      {isSynthesizingAllTts ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#E8833A]" strokeWidth={1.75} />
+                      ) : (
+                        <Volume2 className="w-3.5 h-3.5 text-[#E8833A]" strokeWidth={1.75} />
+                      )}
+                      <span>
+                        {isSynthesizingAllTts ? 'Synthesizing voice...' : 'Generate all voice'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleAddBlankScene}
+                      className="studio-btn-secondary px-2.5 py-1.5 text-xs flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
+                      <span>Add scene</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleOneClickRenderMp4}
+                      className="px-3 py-1.5 bg-[#3FB37F] hover:bg-[#359E6E] text-[#120E0B] text-xs font-semibold rounded-[6px] flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Film className="w-3.5 h-3.5" strokeWidth={1.75} />
+                      <span>Render MP4</span>
+                    </button>
+                  </div>
+                </div>
+
+                {(isGeneratingImages || imageGenProgress.stage || ttsProgressText || veoPaidDisabledReason) && (
+                  <div className="space-y-2">
+                    {imageGenProgress.total > 0 && (
+                      <div className="p-2.5 rounded-[6px] bg-[#0F1012] border border-[#2C2F34] space-y-1.5">
+                        <div className="flex items-center justify-between text-[11px] text-[#9A9EA6] font-mono-tabular">
+                          <span className="text-[#E8833A]">{imageGenProgress.stage}</span>
+                          <span>
+                            {imageGenProgress.done}/{imageGenProgress.total}
+                          </span>
+                        </div>
+                        <div className="w-full h-1 bg-[#26292D] rounded-full overflow-hidden">
+                          <div
+                            style={{
+                              width: `${Math.round(
+                                (imageGenProgress.done / Math.max(1, imageGenProgress.total)) * 100
+                              )}%`,
+                            }}
+                            className="h-full bg-[#E8833A] transition-all duration-200"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {ttsProgressText && (
+                      <div className="px-3 py-1.5 rounded-[6px] bg-[#0F1012] border border-[#2C2F34] border-l-[3px] border-l-[#3FB37F] text-xs text-[#9A9EA6] font-mono-tabular">
+                        {ttsProgressText}
+                      </div>
+                    )}
+
+                    {veoPaidDisabledReason && (
+                      <div
+                        title={veoPaidDisabledReason}
+                        className="px-3 py-1.5 rounded-[6px] bg-[#0F1012] border border-[#2C2F34] text-[11px] text-[#6B7079]"
+                      >
+                        {veoPaidDisabledReason}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Filmstrip (Left) + Scene Inspector (Right) */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                {/* Filmstrip of 16:9 Thumbnails */}
+                <div className="lg:col-span-7 studio-panel p-3 space-y-2.5">
+                  <div className="flex items-center justify-between text-[11px] text-[#6B7079]">
+                    <span>Filmstrip · click a scene to inspect, drag to reorder</span>
+                    <span className="font-mono-tabular">
+                      Scene {safeSelectedIdx + 1} / {scenes.length}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    {scenes.map((scene, idx) => {
+                      const isSelected = idx === safeSelectedIdx;
+                      const isRegen = regeneratingSceneId === scene.id;
+                      const isGenPending = scene.imageStatus === 'generating' || isRegen;
+                      const tc = sceneTimecodes[idx];
+
+                      return (
+                        <div
+                          key={`${scene.id}-${idx}`}
+                          role="button"
+                          tabIndex={0}
+                          draggable
+                          onClick={() => setSelectedSceneIdx(idx)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setSelectedSceneIdx(idx);
+                            }
+                          }}
+                          onDragStart={() => setDraggedIdx(idx)}
+                          onDragOver={(e) => e.preventDefault()}
+                          onDrop={() => {
+                            if (draggedIdx !== null) {
+                              handleReorderScene(draggedIdx, idx);
+                              setSelectedSceneIdx(idx);
+                            }
+                            setDraggedIdx(null);
+                          }}
+                          className={`group text-left rounded-[6px] overflow-hidden border transition-colors cursor-pointer bg-[#0F1012] ${
+                            isSelected
+                              ? 'border-[#E8833A] ring-1 ring-[#E8833A]/40'
+                              : 'border-[#2C2F34] hover:border-[#6B7079]'
+                          }`}
+                        >
+                          <div className="relative aspect-video bg-black overflow-hidden">
+                            {scene.veoClipUrl ? (
+                              <video
+                                src={scene.veoClipUrl}
+                                muted
+                                className="w-full h-full object-cover"
+                              />
+                            ) : scene.imageUrl ? (
+                              <img
+                                src={scene.imageUrl}
+                                alt={`Scene ${idx + 1}`}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <div className="w-full h-full bg-[#17181B] flex flex-col items-center justify-center p-2 text-center gap-1">
+                                <ImageIcon className="w-4 h-4 text-[#6B7079]" strokeWidth={1.75} />
+                                <span className="text-[10px] text-[#6B7079]">
+                                  No frame yet
+                                </span>
+                              </div>
+                            )}
+
+                            {isGenPending && (
+                              <div className="absolute inset-0 bg-black/70 flex items-center justify-center">
+                                <Loader2 className="w-4 h-4 animate-spin text-[#E8833A]" />
+                              </div>
+                            )}
+
+                            {/* Scene number top-left */}
+                            <span
+                              className={`absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-[4px] text-[10px] font-mono-tabular flex items-center gap-1 ${
+                                isSelected
+                                  ? 'bg-[#E8833A] text-[#120E0B] font-semibold'
+                                  : 'bg-black/80 text-[#E8E9EB]'
+                              }`}
+                            >
+                              <GripVertical className="w-2.5 h-2.5 opacity-70" />
+                              {String(idx + 1).padStart(2, '0')}
+                            </span>
+
+                            {/* Timecode bottom-right */}
+                            <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded-[4px] bg-black/80 text-[10px] font-mono-tabular text-[#E8E9EB]">
+                              {tc ? formatShortTime(tc.start) : '00:00'}
+                            </span>
+
+                            {/* Status dot top-right */}
+                            {scene.audioDataUrl && (
+                              <span
+                                title="Voice ready"
+                                className="absolute top-2 right-2 w-2 h-2 rounded-full bg-[#3FB37F]"
+                              />
+                            )}
+                          </div>
+
+                          <div className="px-2 py-1.5 flex items-center justify-between gap-1.5 border-t border-[#2C2F34]">
+                            <span className="text-[11px] text-[#9A9EA6] font-myanmar truncate">
+                              {scene.translation || `Scene ${idx + 1}`}
+                            </span>
+                            <span className="text-[10px] font-mono-tabular text-[#6B7079] shrink-0">
+                              {scene.ttsDuration.toFixed(1)}s
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Right Scene Inspector Panel */}
+                {selectedScene && (
+                  <div className="lg:col-span-5 studio-panel overflow-hidden lg:sticky lg:top-16">
+                    <div className="px-4 py-2.5 bg-[#1F2125] border-b border-[#2C2F34] flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-semibold text-[#E8E9EB]">
+                          Scene {String(safeSelectedIdx + 1).padStart(2, '0')} Inspector
+                        </span>
+                        <span className="text-[11px] font-mono-tabular text-[#6B7079]">
+                          {selectedSceneTc
+                            ? `${formatShortTime(selectedSceneTc.start)} – ${formatShortTime(
+                                selectedSceneTc.end
+                              )}`
+                            : ''}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (safeSelectedIdx > 0) {
+                              handleReorderScene(safeSelectedIdx, safeSelectedIdx - 1);
+                              setSelectedSceneIdx(safeSelectedIdx - 1);
+                            }
+                          }}
+                          disabled={safeSelectedIdx === 0}
+                          title="Move earlier"
+                          className="p-1 rounded-[4px] bg-[#17181B] border border-[#2C2F34] text-[#9A9EA6] hover:text-[#E8E9EB] disabled:opacity-35 cursor-pointer"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (safeSelectedIdx < scenes.length - 1) {
+                              handleReorderScene(safeSelectedIdx, safeSelectedIdx + 1);
+                              setSelectedSceneIdx(safeSelectedIdx + 1);
+                            }
+                          }}
+                          disabled={safeSelectedIdx === scenes.length - 1}
+                          title="Move later"
+                          className="p-1 rounded-[4px] bg-[#17181B] border border-[#2C2F34] text-[#9A9EA6] hover:text-[#E8E9EB] disabled:opacity-35 cursor-pointer"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = scenes.filter((_, i) => i !== safeSelectedIdx);
+                            persistStoryUpdates(next, storyBible);
+                            setSelectedSceneIdx(Math.max(0, safeSelectedIdx - 1));
+                          }}
+                          title="Delete scene"
+                          className="p-1 rounded-[4px] bg-[#17181B] border border-[#2C2F34] text-[#9A9EA6] hover:text-[#E5534B] cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     </div>
 
-                    {/* Image Generation Failure Exact Reason (with active styled placeholder) */}
-                    {scene.imageError && (
-                      <div className="px-3 py-2 bg-[#3B1D24] border-b border-[#6E303D] text-[11px] space-y-0.5">
-                        <div className="font-semibold text-[#FECACA]">
-                          Image fallback active: {scene.imageError}
+                    {/* Preview Monitor */}
+                    <div className="bg-black border-b border-[#2C2F34]">
+                      <div
+                        className={`relative mx-auto overflow-hidden ${
+                          aspectRatio === '9:16' ? 'aspect-[9/12] max-h-64' : 'aspect-video'
+                        }`}
+                      >
+                        {selectedScene.veoClipUrl ? (
+                          <video
+                            src={selectedScene.veoClipUrl}
+                            controls
+                            loop
+                            muted
+                            className="w-full h-full object-cover"
+                          />
+                        ) : selectedScene.imageUrl ? (
+                          <img
+                            src={selectedScene.imageUrl}
+                            alt={`Scene ${safeSelectedIdx + 1}`}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <div className="w-full h-full bg-[#0F1012] flex flex-col items-center justify-center p-4 text-center gap-1.5">
+                            <ImageIcon className="w-6 h-6 text-[#6B7079]" strokeWidth={1.75} />
+                            <div className="text-xs text-[#9A9EA6]">
+                              Scene {safeSelectedIdx + 1} · {selectedScene.shotType || 'medium'} ({selectedScene.motion || 'zoom-in'})
+                            </div>
+                          </div>
+                        )}
+
+                        {(selectedScene.imageStatus === 'generating' ||
+                          regeneratingSceneId === selectedScene.id) && (
+                          <div className="absolute inset-0 bg-black/75 flex flex-col items-center justify-center gap-2 text-xs text-[#E8E9EB]">
+                            <Loader2 className="w-5 h-5 animate-spin text-[#E8833A]" />
+                            <span>Generating scene frame...</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {selectedScene.imageError && (
+                      <div className="px-4 py-2 bg-[#17181B] border-b border-[#2C2F34] border-l-[3px] border-l-[#D9A23A] text-[11px] space-y-0.5">
+                        <div className="font-medium text-[#E8E9EB]">
+                          Fallback visual active: {selectedScene.imageError}
                         </div>
-                        {scene.imageErrorMm && (
-                          <div className="text-[#FCA5A5] font-myanmar">
-                            {scene.imageErrorMm}
+                        {selectedScene.imageErrorMm && (
+                          <div className="text-[#9A9EA6] font-myanmar">
+                            {selectedScene.imageErrorMm}
                           </div>
                         )}
                       </div>
                     )}
 
-                    {/* Card Form Body */}
-                    <div className="p-3.5 space-y-3">
+                    <div className="p-4 space-y-3">
                       <div>
-                        <div className="flex items-center justify-between text-[11px] text-[#94A3B8] mb-1">
-                          <span>Burmese Narration ({scene.translation.length} chars)</span>
-                          {scene.audioDataUrl && (
-                            <span className="text-[#4ADE80] flex items-center gap-1 font-mono-tabular">
-                              <CheckCircle2 className="w-3 h-3" /> TTS Ready
+                        <div className="flex items-center justify-between text-[11px] text-[#9A9EA6] mb-1">
+                          <span>Burmese narration ({selectedScene.translation.length} chars)</span>
+                          {selectedScene.audioDataUrl && (
+                            <span className="text-[#3FB37F] flex items-center gap-1 font-mono-tabular">
+                              <CheckCircle2 className="w-3 h-3" /> Voice ready
                             </span>
                           )}
                         </div>
                         <textarea
                           rows={3}
-                          value={scene.translation}
+                          value={selectedScene.translation}
                           onChange={(e) => {
                             const val = e.target.value;
                             const est = Math.max(2.5, Number((val.length / 9).toFixed(2)));
                             setScenes((prev) =>
                               prev.map((s, i) =>
-                                i === idx
+                                i === safeSelectedIdx
                                   ? {
                                       ...s,
                                       translation: val,
@@ -2717,45 +3012,45 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
                               )
                             );
                           }}
-                          className="w-full p-2 bg-[#0B0E14] border border-[#242B3A] rounded-lg text-xs text-white font-myanmar focus:outline-none focus:border-[#3B82F6]"
+                          className="studio-input font-myanmar"
                         />
                       </div>
 
                       <div>
-                        <label className="block text-[11px] text-[#94A3B8] mb-1">
-                          English Visual Prompt (Style + Character Specs)
+                        <label className="block text-[11px] text-[#9A9EA6] mb-1">
+                          Visual prompt
                         </label>
                         <textarea
                           rows={2}
-                          value={scene.imagePrompt || ''}
+                          value={selectedScene.imagePrompt || ''}
                           onChange={(e) => {
                             const val = e.target.value;
                             setScenes((prev) =>
                               prev.map((s, i) =>
-                                i === idx ? { ...s, imagePrompt: val } : s
+                                i === safeSelectedIdx ? { ...s, imagePrompt: val } : s
                               )
                             );
                           }}
-                          className="w-full p-2 bg-[#0B0E14] border border-[#242B3A] rounded-lg text-[11px] text-[#CBD5E1] focus:outline-none focus:border-[#3B82F6]"
+                          className="studio-input text-xs text-[#9A9EA6]"
                         />
                       </div>
 
                       <div className="grid grid-cols-3 gap-2">
                         <div>
-                          <label className="block text-[10px] text-[#94A3B8] mb-0.5">
+                          <label className="block text-[11px] text-[#9A9EA6] mb-1">
                             Shot
                           </label>
                           <select
-                            value={scene.shotType || 'medium'}
+                            value={selectedScene.shotType || 'medium'}
                             onChange={(e) => {
                               const val = e.target.value as StoryShotType;
                               setScenes((prev) =>
                                 prev.map((s, i) =>
-                                  i === idx ? { ...s, shotType: val } : s
+                                  i === safeSelectedIdx ? { ...s, shotType: val } : s
                                 )
                               );
                             }}
-                            className="w-full px-1.5 py-1 bg-[#0B0E14] border border-[#242B3A] rounded text-[11px] text-white"
+                            className="studio-select text-xs"
                           >
                             <option value="wide">wide</option>
                             <option value="medium">medium</option>
@@ -2764,20 +3059,20 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
                         </div>
 
                         <div>
-                          <label className="block text-[10px] text-[#94A3B8] mb-0.5">
+                          <label className="block text-[11px] text-[#9A9EA6] mb-1">
                             Motion
                           </label>
                           <select
-                            value={scene.motion || 'zoom-in'}
+                            value={selectedScene.motion || 'zoom-in'}
                             onChange={(e) => {
                               const val = e.target.value as StoryCameraMotion;
                               setScenes((prev) =>
                                 prev.map((s, i) =>
-                                  i === idx ? { ...s, motion: val } : s
+                                  i === safeSelectedIdx ? { ...s, motion: val } : s
                                 )
                               );
                             }}
-                            className="w-full px-1.5 py-1 bg-[#0B0E14] border border-[#242B3A] rounded text-[11px] text-white"
+                            className="studio-select text-xs"
                           >
                             <option value="zoom-in">zoom-in</option>
                             <option value="zoom-out">zoom-out</option>
@@ -2787,7 +3082,7 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
                         </div>
 
                         <div>
-                          <label className="block text-[10px] text-[#94A3B8] mb-0.5">
+                          <label className="block text-[11px] text-[#9A9EA6] mb-1">
                             Duration (s)
                           </label>
                           <input
@@ -2795,94 +3090,102 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
                             min={2}
                             max={45}
                             step={0.5}
-                            value={scene.ttsDuration}
+                            value={selectedScene.ttsDuration}
                             onChange={(e) => {
                               const val = Math.max(2, Number(e.target.value) || 4);
                               setScenes((prev) =>
                                 prev.map((s, i) =>
-                                  i === idx ? { ...s, ttsDuration: val } : s
+                                  i === safeSelectedIdx ? { ...s, ttsDuration: val } : s
                                 )
                               );
                             }}
-                            className="w-full px-1.5 py-1 bg-[#0B0E14] border border-[#242B3A] rounded text-[11px] font-mono-tabular text-white"
+                            className="studio-input font-mono-tabular text-xs"
                           />
                         </div>
                       </div>
 
-                      {veoSceneStatusMap[scene.id] && (
-                        <div className="text-[11px] text-[#93C5FD] bg-[#0B0E14] border border-[#1E2430] rounded px-2 py-1">
-                          {veoSceneStatusMap[scene.id]}
+                      {veoSceneStatusMap[selectedScene.id] && (
+                        <div className="text-[11px] text-[#9A9EA6] bg-[#0F1012] border border-[#2C2F34] border-l-[3px] border-l-[#E8833A] rounded-[6px] px-2.5 py-1.5">
+                          {veoSceneStatusMap[selectedScene.id]}
                         </div>
                       )}
+
+                      {/* Inspector Actions */}
+                      <div className="pt-2 border-t border-[#2C2F34] flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleRegenerateSingleSceneImage(safeSelectedIdx)}
+                          disabled={regeneratingSceneId === selectedScene.id}
+                          className="studio-btn-secondary px-2.5 py-1.5 text-[11px] flex items-center gap-1 cursor-pointer"
+                        >
+                          <RefreshCw
+                            className={`w-3 h-3 ${
+                              regeneratingSceneId === selectedScene.id ? 'animate-spin' : ''
+                            }`}
+                          />
+                          <span>Regenerate image</span>
+                        </button>
+
+                        <label className="studio-btn-secondary px-2.5 py-1.5 text-[11px] flex items-center gap-1 cursor-pointer">
+                          <Upload className="w-3 h-3" />
+                          <span>Upload</span>
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                            onChange={(e) => handleUploadCustomSceneImage(safeSelectedIdx, e)}
+                            className="hidden"
+                          />
+                        </label>
+
+                        <button
+                          type="button"
+                          onClick={() => handlePreviewSceneTts(safeSelectedIdx)}
+                          className="studio-btn-secondary px-2.5 py-1.5 text-[11px] flex items-center gap-1 cursor-pointer"
+                        >
+                          {previewingSceneId === selectedScene.id ? (
+                            <Square className="w-3 h-3 text-[#E5534B]" />
+                          ) : (
+                            <Play className="w-3 h-3 text-[#E8833A]" />
+                          )}
+                          <span>
+                            {previewingSceneId === selectedScene.id ? 'Stop' : 'Preview voice'}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleAnimateSceneWithVeo(safeSelectedIdx)}
+                          disabled={
+                            !hasGeminiKey ||
+                            Boolean(veoPaidDisabledReason) ||
+                            animatingVeoSceneId === selectedScene.id
+                          }
+                          title={
+                            veoPaidDisabledReason ||
+                            'Animate this scene with Veo 3 (requires paid Gemini API key)'
+                          }
+                          className="studio-btn-secondary px-2.5 py-1.5 text-[11px] text-[#E8833A] disabled:opacity-45 flex items-center gap-1 cursor-pointer"
+                        >
+                          {animatingVeoSceneId === selectedScene.id ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <SlidersHorizontal className="w-3 h-3" />
+                          )}
+                          <span>
+                            {veoPaidDisabledReason
+                              ? 'Veo (Paid key)'
+                              : animatingVeoSceneId === selectedScene.id
+                              ? 'Animating...'
+                              : 'Animate with Veo'}
+                          </span>
+                        </button>
+                      </div>
                     </div>
                   </div>
-
-                  {/* Card Footer Action Buttons */}
-                  <div className="px-3.5 py-2.5 border-t border-[#1E2430] bg-[#0D1118] flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => handleRegenerateSingleSceneImage(idx)}
-                      disabled={isRegen}
-                      className="px-2.5 py-1.5 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] text-[11px] text-white rounded flex items-center gap-1 cursor-pointer"
-                    >
-                      <RefreshCw className={`w-3 h-3 ${isRegen ? 'animate-spin' : ''}`} />
-                      <span>Regenerate image</span>
-                    </button>
-
-                    <label className="px-2.5 py-1.5 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] text-[11px] text-[#CBD5E1] rounded flex items-center gap-1 cursor-pointer">
-                      <Upload className="w-3 h-3" />
-                      <span>Upload</span>
-                      <input
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
-                        onChange={(e) => handleUploadCustomSceneImage(idx, e)}
-                        className="hidden"
-                      />
-                    </label>
-
-                    <button
-                      type="button"
-                      onClick={() => handlePreviewSceneTts(idx)}
-                      className="px-2.5 py-1.5 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] text-[11px] text-[#60A5FA] rounded flex items-center gap-1 cursor-pointer"
-                    >
-                      {isPreviewing ? (
-                        <Square className="w-3 h-3 text-[#F87171]" />
-                      ) : (
-                        <Play className="w-3 h-3" />
-                      )}
-                      <span>{isPreviewing ? 'Stop' : 'Preview TTS'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleAnimateSceneWithVeo(idx)}
-                      disabled={!hasGeminiKey || Boolean(veoPaidDisabledReason) || isAnimVeo}
-                      title={
-                        veoPaidDisabledReason ||
-                        'Animate this scene with Veo 3 (requires paid Gemini API key)'
-                      }
-                      className="px-2.5 py-1.5 bg-[#17253B] hover:bg-[#1E3354] disabled:opacity-45 border border-[#3B82F6]/40 text-[11px] text-[#93C5FD] rounded flex items-center gap-1 cursor-pointer"
-                    >
-                      {isAnimVeo ? (
-                        <Loader2 className="w-3 h-3 animate-spin" />
-                      ) : (
-                        <Wand2 className="w-3 h-3" />
-                      )}
-                      <span>
-                        {veoPaidDisabledReason
-                          ? 'Veo (Paid Key Only)'
-                          : isAnimVeo
-                          ? 'Animating...'
-                          : 'Animate with Veo'}
-                      </span>
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        </section>
-      )}
+                )}
+              </div>
+            </section>
+          )}
         </>
       )}
 

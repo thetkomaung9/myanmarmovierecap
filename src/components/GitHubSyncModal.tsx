@@ -107,180 +107,178 @@ git push -u origin main`;
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="w-full max-w-2xl border border-[#242B3A] bg-[#11151E] rounded-xl overflow-hidden shadow-2xl">
+    <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+      <div className="w-full max-w-2xl studio-panel rounded-lg overflow-hidden shadow-[0_12px_32px_rgba(0,0,0,0.55)]">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-[#1E2430] bg-[#0D1118]">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-[#2C2F34] bg-[#17181B]">
           <div className="flex items-center gap-2.5">
-            <GitBranch className="w-4 h-4 text-[#60A5FA]" />
+            <GitBranch className="w-4 h-4 text-[#E8833A]" strokeWidth={1.75} />
             <div>
-              <h2 className="text-base font-bold text-white">
-                Upload & Sync to GitHub Repository
+              <h2 className="text-[14px] font-semibold text-[#E8E9EB]">
+                GitHub repository sync
               </h2>
-              <p className="text-xs text-[#94A3B8] font-mono-tabular">
-                https://github.com/thetkomaung9/myanmarmovierecap.git
+              <p className="text-xs text-[#9A9EA6] font-mono-tabular">
+                {repoUrl}
               </p>
             </div>
           </div>
 
           <button
             onClick={onClose}
-            className="text-[#94A3B8] hover:text-white cursor-pointer"
+            className="studio-btn-ghost p-1 cursor-pointer"
+            aria-label="Close"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" strokeWidth={1.75} />
           </button>
         </div>
 
-        <div className="p-6 space-y-6 max-h-[80vh] overflow-y-auto">
+        <div className="p-5 space-y-5 max-h-[80vh] overflow-y-auto">
           {/* Local Git Status Card */}
-          <div className="border border-[#1E2430] bg-[#0B0E14] rounded-xl p-4 space-y-2">
+          <div className="studio-raised rounded-lg p-3.5 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="text-[#4ADE80] font-semibold flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4" />
-                <span>Git Repository Initialized & Committed Locally</span>
+              <span className="text-[#3FB37F] font-medium flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4" strokeWidth={1.75} />
+                <span>Local repository initialized</span>
               </span>
               <a
                 href="https://github.com/thetkomaung9/myanmarmovierecap"
                 target="_blank"
                 rel="noreferrer"
-                className="text-[#60A5FA] hover:underline flex items-center gap-1 font-mono-tabular"
+                className="text-[#E8833A] hover:underline flex items-center gap-1 font-mono-tabular"
               >
                 <span>thetkomaung9/myanmarmovierecap</span>
-                <ExternalLink className="w-3 h-3" />
+                <ExternalLink className="w-3 h-3" strokeWidth={1.75} />
               </a>
             </div>
 
             {statusInfo && (
-              <div className="text-xs font-mono-tabular text-[#94A3B8] space-y-1 pt-1">
-                <div>· Branch: {statusInfo.branch}</div>
-                <div>· Latest Commit: {statusInfo.latestCommit}</div>
-                <div>· Remote Origin: {statusInfo.remoteUrl}</div>
-                <div>
-                  · Staged & Committed Files: {statusInfo.trackedFileCount} files
-                  (including README.md, server.ts, Smart Sync engine, and UI components)
-                </div>
+              <div className="text-xs font-mono-tabular text-[#9A9EA6] space-y-1 pt-1">
+                <div>Branch: {statusInfo.branch}</div>
+                <div>Latest commit: {statusInfo.latestCommit}</div>
+                <div>Remote: {statusInfo.remoteUrl}</div>
+                <div>Tracked files: {statusInfo.trackedFileCount}</div>
               </div>
             )}
           </div>
 
           {/* Method 1: Direct Push from Server using GitHub Personal Access Token */}
-          <form onSubmit={handleDirectPush} className="space-y-4">
+          <form onSubmit={handleDirectPush} className="space-y-3.5">
             <div className="space-y-1">
-              <h3 className="text-sm font-semibold text-white">
-                Option 1: Direct 1-Click Push to GitHub
+              <h3 className="text-[13px] font-semibold text-[#E8E9EB]">
+                Direct push
               </h3>
-              <p className="text-xs text-[#94A3B8]">
-                Enter a GitHub Personal Access Token (Classic token with <code className="text-white">repo</code> scope or Fine-grained token with <code className="text-white">Contents: Read &amp; write</code> on <code className="text-white">thetkomaung9/myanmarmovierecap</code>) to push directly from this workspace. Your token is used only for this single push command and is never saved.
+              <p className="text-xs text-[#9A9EA6]">
+                Enter a GitHub personal access token with write access to push directly. The token is used for this push only and is not saved.
               </p>
             </div>
 
             {pushErrorMsg && (
-              <div className="p-3 rounded-lg bg-[#3B1D24] border border-[#6E303D] text-xs text-[#FCA5A5] font-mono-tabular whitespace-pre-wrap">
+              <div className="studio-panel border-l-[3px] border-l-[#E5534B] p-3 text-xs text-[#E8E9EB] font-mono-tabular whitespace-pre-wrap">
                 {pushErrorMsg}
               </div>
             )}
 
             {pushSuccessMsg && (
-              <div className="p-3 rounded-lg bg-[#0F291E] border border-[#16A34A]/50 text-xs text-[#4ADE80] flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <div className="studio-panel border-l-[3px] border-l-[#3FB37F] p-3 text-xs text-[#3FB37F] flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.75} />
                 <span>{pushSuccessMsg}</span>
               </div>
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="sm:col-span-2">
-                <label className="block text-xs text-[#CBD5E1] mb-1">
+                <label className="block text-xs text-[#9A9EA6] mb-1">
                   Repository URL
                 </label>
                 <input
                   type="text"
                   value={repoUrl}
                   onChange={(e) => setRepoUrl(e.target.value)}
-                  className="w-full px-3 py-2 bg-[#0B0E14] border border-[#242B3A] rounded-lg text-xs font-mono-tabular text-white"
+                  className="studio-input w-full px-3 py-2 text-xs font-mono-tabular"
                 />
               </div>
               <div>
-                <label className="block text-xs text-[#CBD5E1] mb-1">
-                  Target Branch
+                <label className="block text-xs text-[#9A9EA6] mb-1">
+                  Target branch
                 </label>
                 <input
                   type="text"
                   value={branch}
                   onChange={(e) => setBranch(e.target.value)}
-                  className="w-full px-3 py-2 bg-[#0B0E14] border border-[#242B3A] rounded-lg text-xs font-mono-tabular text-white"
+                  className="studio-input w-full px-3 py-2 text-xs font-mono-tabular"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs text-[#CBD5E1] mb-1">
-                GitHub Personal Access Token (ghp_... or github_pat_...)
+              <label className="block text-xs text-[#9A9EA6] mb-1">
+                Personal access token (ghp_... or github_pat_...)
               </label>
               <input
                 type="password"
                 value={githubToken}
                 onChange={(e) => setGithubToken(e.target.value)}
                 placeholder="ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-                className="w-full px-3 py-2 bg-[#0B0E14] border border-[#242B3A] rounded-lg text-xs font-mono-tabular text-white focus:outline-none focus:border-[#3B82F6]"
+                className="studio-input w-full px-3 py-2 text-xs font-mono-tabular"
               />
             </div>
 
             <button
               type="submit"
               disabled={isPushing}
-              className="w-full py-2.5 px-4 bg-[#3B82F6] hover:bg-[#2563EB] disabled:opacity-50 text-white text-xs font-semibold rounded-lg flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              className="studio-btn-primary w-full py-2 px-4 text-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
             >
               {isPushing ? (
                 <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Pushing to thetkomaung9/myanmarmovierecap...</span>
+                  <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.75} />
+                  <span>Pushing changes...</span>
                 </>
               ) : (
                 <>
-                  <Upload className="w-4 h-4" />
-                  <span>Push to github.com/thetkomaung9/myanmarmovierecap.git</span>
+                  <Upload className="w-4 h-4" strokeWidth={1.75} />
+                  <span>Push to repository</span>
                 </>
               )}
             </button>
           </form>
 
           {/* Method 2: AI Studio Toolbar / Local CLI */}
-          <div className="pt-4 border-t border-[#1E2430] space-y-3">
+          <div className="pt-4 border-t border-[#2C2F34] space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-                <Terminal className="w-4 h-4 text-[#60A5FA]" />
-                <span>Option 2: Download Source Archive or Push via Terminal</span>
+              <h3 className="text-[13px] font-semibold text-[#E8E9EB] flex items-center gap-2">
+                <Terminal className="w-4 h-4 text-[#E8833A]" strokeWidth={1.75} />
+                <span>Download archive or push via CLI</span>
               </h3>
               <div className="flex items-center gap-2">
                 <a
                   href="/api/github/archive"
                   download="myanmarmovierecap-source.tar.gz"
-                  className="px-2.5 py-1 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] rounded text-xs text-[#60A5FA] flex items-center gap-1.5 cursor-pointer"
+                  className="studio-btn-secondary px-2.5 py-1 text-xs flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Download className="w-3.5 h-3.5" />
+                  <Download className="w-3.5 h-3.5 text-[#E8833A]" strokeWidth={1.75} />
                   <span>Download .tar.gz</span>
                 </a>
                 <button
                   type="button"
                   onClick={handleCopyCli}
-                  className="px-2.5 py-1 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] rounded text-xs text-[#CBD5E1] flex items-center gap-1.5 cursor-pointer"
+                  className="studio-btn-secondary px-2.5 py-1 text-xs flex items-center gap-1.5 cursor-pointer"
                 >
                   {copiedCmd ? (
                     <>
-                      <Check className="w-3.5 h-3.5 text-[#4ADE80]" />
+                      <Check className="w-3.5 h-3.5 text-[#3FB37F]" strokeWidth={1.75} />
                       <span>Copied</span>
                     </>
                   ) : (
                     <>
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>Copy Git Commands</span>
+                      <Copy className="w-3.5 h-3.5" strokeWidth={1.75} />
+                      <span>Copy commands</span>
                     </>
                   )}
                 </button>
               </div>
             </div>
 
-            <pre className="p-3.5 rounded-lg bg-[#080A0E] border border-[#1E2430] text-xs font-mono-tabular text-[#CBD5E1] overflow-x-auto leading-relaxed">
+            <pre className="p-3.5 rounded-md bg-[#0F1012] border border-[#2C2F34] text-xs font-mono-tabular text-[#9A9EA6] overflow-x-auto leading-relaxed">
               {cliCommands}
             </pre>
           </div>

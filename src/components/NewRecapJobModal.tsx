@@ -5,12 +5,11 @@ import {
   Upload,
   FileText,
   Mic,
-  Sparkles,
+  Film,
   CheckCircle2,
   Loader2,
   AlertTriangle,
   RotateCcw,
-  Film,
   Volume2,
   Image as ImageIcon,
   PenLine,
@@ -1801,15 +1800,15 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4">
-      <div className="w-full max-w-3xl border border-[#242B3A] bg-[#11151E] rounded-xl overflow-hidden shadow-2xl flex flex-col max-h-[94vh]">
+    <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-2.5 sm:p-4">
+      <div className="w-full max-w-3xl studio-panel rounded-lg overflow-hidden shadow-[0_12px_32px_rgba(0,0,0,0.55)] flex flex-col max-h-[94vh]">
         {/* Header */}
-        <div className="flex items-start sm:items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b border-[#1E2430] bg-[#0D1118]">
+        <div className="flex items-start sm:items-center justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-[#2C2F34] bg-[#17181B]">
           <div className="min-w-0">
-            <h2 className="text-sm sm:text-base font-bold text-white">
-              New English → Myanmar Recap Job
+            <h2 className="text-[14px] font-semibold text-[#E8E9EB]">
+              New recap job
             </h2>
-            <p className="text-xs text-[#94A3B8] font-myanmar mt-0.5">
+            <p className="text-xs text-[#9A9EA6] font-myanmar mt-0.5">
               YouTube လင့်ခ်၊ ဗီဒီယိုဖိုင် (MP4/MOV/WEBM) သို့မဟုတ် SRT စာသားမှ မြန်မာဇာတ်လမ်းအကျဉ်း ဖန်တီးပါ
             </p>
           </div>
@@ -1818,25 +1817,25 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
             onClick={onClose}
             disabled={isRunning}
             aria-label="Close modal"
-            className="text-[#94A3B8] hover:text-white disabled:opacity-40 cursor-pointer shrink-0 p-1"
+            className="studio-btn-ghost p-1 disabled:opacity-40 cursor-pointer shrink-0"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" strokeWidth={1.75} />
           </button>
         </div>
 
         {/* Scrollable Body */}
-        <div className="p-4 sm:p-6 space-y-5 overflow-y-auto flex-1">
-          {/* 1. MODE SWITCH: Recap (အကျဉ်းချုပ်) vs Translate (ဘာသာပြန်) vs ကိုယ်ပိုင် Script */}
-          <div className="border border-[#1E2430] bg-[#0B0E14] rounded-xl p-3.5 sm:p-4 space-y-3.5">
+        <div className="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1">
+          {/* 1. MODE SWITCH: Recap vs Translate vs My Script */}
+          <div className="studio-raised rounded-lg p-3.5 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <div className="text-xs font-semibold text-white">Processing Mode</div>
-                <div className="text-[11px] text-[#94A3B8] font-myanmar">
+                <div className="text-xs font-semibold text-[#E8E9EB]">Mode</div>
+                <div className="text-[11px] text-[#9A9EA6] font-myanmar">
                   အကျဉ်းချုပ်၊ တစ်ကြောင်းချင်း ဘာသာပြန် (သို့) ကိုယ်ပိုင် Script ရွေးချယ်ပါ
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-1.5 p-1 bg-[#11151E] border border-[#242B3A] rounded-lg shrink-0">
+              <div className="grid grid-cols-3 gap-1 p-1 bg-[#0F1012] border border-[#2C2F34] rounded-md shrink-0">
                 <button
                   type="button"
                   disabled={isRunning}
@@ -1844,13 +1843,13 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                     setJobMode('recap');
                     if (inputTab === 'script') setInputTab('link');
                   }}
-                  className={`px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer font-myanmar ${
+                  className={`px-2.5 py-1 rounded text-xs font-medium transition-colors cursor-pointer font-myanmar ${
                     jobMode === 'recap' && inputTab !== 'script'
-                      ? 'bg-[#3B82F6] text-white'
-                      : 'text-[#94A3B8] hover:text-white'
+                      ? 'bg-[#E8833A] text-[#120E0B]'
+                      : 'text-[#9A9EA6] hover:text-[#E8E9EB]'
                   }`}
                 >
-                  Recap (အကျဉ်းချုပ်)
+                  Recap (အကျဉ်း)
                 </button>
                 <button
                   type="button"
@@ -1859,13 +1858,13 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                     setJobMode('translate');
                     if (inputTab === 'script') setInputTab('link');
                   }}
-                  className={`px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer font-myanmar ${
+                  className={`px-2.5 py-1 rounded text-xs font-medium transition-colors cursor-pointer font-myanmar ${
                     jobMode === 'translate' && inputTab !== 'script'
-                      ? 'bg-[#3B82F6] text-white'
-                      : 'text-[#94A3B8] hover:text-white'
+                      ? 'bg-[#E8833A] text-[#120E0B]'
+                      : 'text-[#9A9EA6] hover:text-[#E8E9EB]'
                   }`}
                 >
-                  Translate (ဘာသာပြန်)
+                  Translate (ဘာသာ)
                 </button>
                 <button
                   type="button"
@@ -1874,10 +1873,10 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                     setJobMode('script');
                     setInputTab('script');
                   }}
-                  className={`px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer font-myanmar ${
+                  className={`px-2.5 py-1 rounded text-xs font-medium transition-colors cursor-pointer font-myanmar ${
                     inputTab === 'script'
-                      ? 'bg-[#3B82F6] text-white'
-                      : 'text-[#94A3B8] hover:text-white'
+                      ? 'bg-[#E8833A] text-[#120E0B]'
+                      : 'text-[#9A9EA6] hover:text-[#E8E9EB]'
                   }`}
                 >
                   ကိုယ်ပိုင် Script
@@ -1886,20 +1885,20 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
             </div>
 
             {inputTab === 'script' ? (
-              <div className="pt-2 border-t border-[#181E2B] text-xs text-[#CBD5E1] font-myanmar">
+              <div className="pt-2 border-t border-[#2C2F34] text-xs text-[#9A9EA6] font-myanmar">
                 သင်ကိုယ်တိုင်ရေးသားထားသော မြန်မာ (သို့) အင်္ဂလိပ် ဇာတ်လမ်းစာသားကို တိုက်ရိုက်အသံသွင်းပြီး ဗီဒီယို (သို့) ပုံများနှင့် ပေါင်းစပ်၍ MP4 ထုတ်နိုင်ပါသည်။
               </div>
             ) : jobMode === 'recap' ? (
-              <div className="pt-2 border-t border-[#181E2B] space-y-2">
+              <div className="pt-2 border-t border-[#2C2F34] space-y-2">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-[#CBD5E1] font-myanmar">
-                    Target Recap Length (အကျဉ်းချုပ် ကြာချိန်):{' '}
-                    <span className="text-[#60A5FA] font-semibold font-mono-tabular">
+                  <span className="text-[#9A9EA6] font-myanmar">
+                    Target length (အကျဉ်းချုပ် ကြာချိန်):{' '}
+                    <span className="text-[#E8833A] font-semibold font-mono-tabular">
                       {targetMinutes} min
                     </span>
                   </span>
-                  <span className="text-[11px] text-[#94A3B8]">
-                    Selects best key scenes automatically
+                  <span className="text-[11px] text-[#6B7079]">
+                    Key scenes selected automatically
                   </span>
                 </div>
                 <input
@@ -1910,37 +1909,37 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                   disabled={isRunning}
                   value={targetMinutes}
                   onChange={(e) => setTargetMinutes(Number(e.target.value))}
-                  className="w-full accent-[#3B82F6]"
+                  className="w-full accent-[#E8833A]"
                 />
-                <div className="flex justify-between text-[10px] font-mono-tabular text-[#64748B]">
-                  <span>1 min (Short)</span>
-                  <span>10 min (Standard)</span>
-                  <span>20 min (Deep Recap)</span>
+                <div className="flex justify-between text-[10px] font-mono-tabular text-[#6B7079]">
+                  <span>1 min</span>
+                  <span>10 min</span>
+                  <span>20 min</span>
                 </div>
               </div>
             ) : (
-              <div className="pt-2 border-t border-[#181E2B] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div className="text-xs text-[#CBD5E1] font-myanmar">
+              <div className="pt-2 border-t border-[#2C2F34] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="text-xs text-[#9A9EA6] font-myanmar">
                   မူရင်းအချိန်ကိုက်အတိုင်း စာကြောင်းတိုင်းကို မြန်မာဘာသာသို့ တိကျစွာ ပြန်ဆိုပေးပါမည်။
                 </div>
-                <label className="flex items-center gap-2 text-xs text-white cursor-pointer shrink-0">
+                <label className="flex items-center gap-2 text-xs text-[#E8E9EB] cursor-pointer shrink-0">
                   <input
                     type="checkbox"
                     disabled={isRunning}
                     checked={translateWithDubbing}
                     onChange={(e) => setTranslateWithDubbing(e.target.checked)}
-                    className="accent-[#3B82F6]"
+                    className="accent-[#E8833A]"
                   />
-                  <Volume2 className="w-3.5 h-3.5 text-[#60A5FA]" />
-                  <span>Burmese Dubbing (TTS)</span>
+                  <Volume2 className="w-3.5 h-3.5 text-[#E8833A]" strokeWidth={1.75} />
+                  <span>Burmese voiceover</span>
                 </label>
               </div>
             )}
           </div>
 
-          {/* 2. SOURCE INPUT TABS: "Link" | "Upload Video" | "SRT / Text" | "My Script" */}
+          {/* 2. SOURCE INPUT TABS */}
           <div className="space-y-3">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-[#0B0E14] border border-[#1E2430] rounded-lg">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 bg-[#0F1012] border border-[#2C2F34] rounded-md">
               <button
                 type="button"
                 disabled={isRunning}
@@ -1949,13 +1948,13 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                   if (jobMode === 'script') setJobMode('recap');
                   setBilingualError(null);
                 }}
-                className={`py-2 px-2 sm:px-3 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                className={`py-1.5 px-2 sm:px-3 rounded text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                   inputTab === 'link'
-                    ? 'bg-[#1E293B] text-white border border-[#3B82F6]/60'
-                    : 'text-[#94A3B8] hover:text-white'
+                    ? 'bg-[#1F2125] text-[#E8E9EB] border border-[#E8833A]'
+                    : 'text-[#9A9EA6] hover:text-[#E8E9EB]'
                 }`}
               >
-                <Link2 className="w-3.5 h-3.5 text-[#60A5FA] shrink-0" />
+                <Link2 className="w-3.5 h-3.5 text-[#E8833A] shrink-0" strokeWidth={1.75} />
                 <span>Link</span>
               </button>
 
@@ -1967,14 +1966,14 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                   if (jobMode === 'script') setJobMode('recap');
                   setBilingualError(null);
                 }}
-                className={`py-2 px-2 sm:px-3 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                className={`py-1.5 px-2 sm:px-3 rounded text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                   inputTab === 'upload'
-                    ? 'bg-[#1E293B] text-white border border-[#3B82F6]/60'
-                    : 'text-[#94A3B8] hover:text-white'
+                    ? 'bg-[#1F2125] text-[#E8E9EB] border border-[#E8833A]'
+                    : 'text-[#9A9EA6] hover:text-[#E8E9EB]'
                 }`}
               >
-                <Upload className="w-3.5 h-3.5 text-[#60A5FA] shrink-0" />
-                <span>Upload Video</span>
+                <Upload className="w-3.5 h-3.5 text-[#E8833A] shrink-0" strokeWidth={1.75} />
+                <span>Upload video</span>
               </button>
 
               <button
@@ -1985,14 +1984,14 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                   if (jobMode === 'script') setJobMode('recap');
                   setBilingualError(null);
                 }}
-                className={`py-2 px-2 sm:px-3 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                className={`py-1.5 px-2 sm:px-3 rounded text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                   inputTab === 'srt'
-                    ? 'bg-[#1E293B] text-white border border-[#3B82F6]/60'
-                    : 'text-[#94A3B8] hover:text-white'
+                    ? 'bg-[#1F2125] text-[#E8E9EB] border border-[#E8833A]'
+                    : 'text-[#9A9EA6] hover:text-[#E8E9EB]'
                 }`}
               >
-                <FileText className="w-3.5 h-3.5 text-[#60A5FA] shrink-0" />
-                <span>SRT / Text</span>
+                <FileText className="w-3.5 h-3.5 text-[#E8833A] shrink-0" strokeWidth={1.75} />
+                <span>SRT / text</span>
               </button>
 
               <button
@@ -2003,26 +2002,26 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                   setJobMode('script');
                   setBilingualError(null);
                 }}
-                className={`py-2 px-2 sm:px-3 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                className={`py-1.5 px-2 sm:px-3 rounded text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                   inputTab === 'script'
-                    ? 'bg-[#1E293B] text-white border border-[#3B82F6]/60'
-                    : 'text-[#94A3B8] hover:text-white'
+                    ? 'bg-[#1F2125] text-[#E8E9EB] border border-[#E8833A]'
+                    : 'text-[#9A9EA6] hover:text-[#E8E9EB]'
                 }`}
               >
-                <PenLine className="w-3.5 h-3.5 text-[#4ADE80] shrink-0" />
-                <span>My Script</span>
+                <PenLine className="w-3.5 h-3.5 text-[#3FB37F] shrink-0" strokeWidth={1.75} />
+                <span>My script</span>
               </button>
             </div>
 
-            {/* TAB 1: YOUTUBE / VIDEO LINK (DEFAULT) */}
+            {/* TAB 1: YOUTUBE / VIDEO LINK */}
             {inputTab === 'link' && (
-              <div className="border border-[#1E2430] bg-[#0B0E14] rounded-xl p-4 space-y-3">
+              <div className="bg-[#0F1012] border border-[#2C2F34] rounded-lg p-4 space-y-3">
                 <div>
-                  <label className="block text-xs font-semibold text-white mb-1.5 font-myanmar">
-                    Video Link (YouTube URL) — <span className="text-[#60A5FA]">YouTube လင့်ခ် ထည့်ပါ</span>
+                  <label className="block text-xs font-medium text-[#E8E9EB] mb-1.5 font-myanmar">
+                    YouTube URL — <span className="text-[#9A9EA6]">YouTube လင့်ခ် ထည့်ပါ</span>
                   </label>
                   <div className="relative">
-                    <Link2 className="w-4 h-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Link2 className="w-4 h-4 text-[#6B7079] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" strokeWidth={1.75} />
                     <input
                       type="url"
                       disabled={isRunning}
@@ -2032,27 +2031,27 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                         if (bilingualError?.code === 'INVALID_LINK') setBilingualError(null);
                       }}
                       placeholder="https://www.youtube.com/watch?v=... or https://youtu.be/..."
-                      className="w-full pl-10 pr-4 py-2.5 bg-[#11151E] border border-[#242B3A] rounded-lg text-xs sm:text-sm text-white placeholder-[#64748B] focus:outline-none focus:border-[#3B82F6]"
+                      className="studio-input w-full pl-9 pr-4 py-2 text-xs sm:text-[13px]"
                     />
                   </div>
-                  <p className="text-[11px] text-[#94A3B8] mt-1.5 font-myanmar">
-                    Gemini သည် YouTube ဗီဒီယိုကို တိုက်ရိုက်ကြည့်ရှုပြီး အချိန်မှတ်တမ်းပါ အင်္ဂလိပ်စာသား၊ ခေါင်းစဉ်နှင့် အမျိုးအစားများကို အလိုအလျောက် ဖြည့်သွင်းပေးပါမည်။
+                  <p className="text-[11px] text-[#9A9EA6] mt-1.5 font-myanmar">
+                    YouTube ဗီဒီယိုမှ အချိန်မှတ်တမ်းပါ စာသား၊ ခေါင်းစဉ်နှင့် အမျိုးအစားများကို အလိုအလျောက် ဖြည့်သွင်းပေးပါမည်။
                   </p>
                 </div>
 
                 {parsedYoutubeId && (
-                  <div className="flex items-center gap-3 p-2.5 rounded-lg bg-[#11151E] border border-[#1E2430]">
+                  <div className="flex items-center gap-3 p-2.5 rounded-md bg-[#17181B] border border-[#2C2F34]">
                     <img
                       src={`https://i.ytimg.com/vi/${parsedYoutubeId}/hqdefault.jpg`}
                       alt="YouTube preview"
                       referrerPolicy="no-referrer"
-                      className="w-24 aspect-video object-cover rounded border border-[#242B3A] shrink-0"
+                      className="w-24 aspect-video object-cover rounded border border-[#2C2F34] shrink-0"
                     />
                     <div className="min-w-0">
-                      <div className="text-xs font-semibold text-[#4ADE80]">
-                        Valid YouTube Video Detected
+                      <div className="text-xs font-medium text-[#3FB37F]">
+                        Valid YouTube link
                       </div>
-                      <div className="text-[11px] font-mono-tabular text-[#94A3B8] truncate">
+                      <div className="text-[11px] font-mono-tabular text-[#9A9EA6] truncate">
                         Video ID: {parsedYoutubeId}
                       </div>
                     </div>
@@ -2061,10 +2060,10 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
               </div>
             )}
 
-            {/* TAB 2: UPLOAD VIDEO (MP4 / MOV / WEBM) */}
+            {/* TAB 2: UPLOAD VIDEO */}
             {inputTab === 'upload' && (
-              <div className="border border-[#1E2430] bg-[#0B0E14] rounded-xl p-4 space-y-3">
-                <label className="block border-2 border-dashed border-[#2B3548] hover:border-[#3B82F6] rounded-xl p-5 text-center cursor-pointer transition-colors bg-[#11151E]/60">
+              <div className="bg-[#0F1012] border border-[#2C2F34] rounded-lg p-4 space-y-3">
+                <label className="block border border-dashed border-[#2C2F34] hover:border-[#E8833A] rounded-lg p-5 text-center cursor-pointer transition-colors bg-[#17181B]">
                   <input
                     type="file"
                     disabled={isRunning}
@@ -2073,35 +2072,33 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                     className="hidden"
                   />
                   <div className="flex flex-col items-center gap-2">
-                    <div className="w-10 h-10 rounded-full bg-[#19202E] flex items-center justify-center text-[#60A5FA]">
-                      <Film className="w-5 h-5" />
-                    </div>
-                    <div className="text-xs sm:text-sm font-semibold text-white">
+                    <Film className="w-5 h-5 text-[#E8833A]" strokeWidth={1.75} />
+                    <div className="text-xs sm:text-[13px] font-medium text-[#E8E9EB]">
                       {uploadedVideoFile
                         ? uploadedVideoFile.name
-                        : 'Select MP4, MOV, or WEBM Video File'}
+                        : 'Select MP4, MOV, or WEBM file'}
                     </div>
-                    <p className="text-[11px] text-[#94A3B8] font-myanmar max-w-md">
+                    <p className="text-[11px] text-[#9A9EA6] font-myanmar max-w-md">
                       {uploadedVideoFile
                         ? `${(uploadedVideoFile.size / 1048576).toFixed(1)} MB · Production Studio နှင့် Final Export တွင် တိုက်ရိုက် အသုံးပြုနိုင်ပါမည်`
-                        : 'တင်လိုက်သော ဗီဒီယိုကို Gemini Files API ဖြင့် စာသားထုတ်ယူပြီး Final Video Render တွင်ပါ တစ်ခါတည်း ချိတ်ဆက်ပေးပါမည် (Max 350MB)'}
+                        : 'တင်လိုက်သော ဗီဒီယိုကို စာသားထုတ်ယူပြီး Final Video Render တွင်ပါ တစ်ခါတည်း ချိတ်ဆက်ပေးပါမည် (Max 350MB)'}
                     </p>
                   </div>
                 </label>
 
                 {uploadedVideoThumb && (
-                  <div className="flex items-center gap-3 p-2.5 rounded-lg bg-[#11151E] border border-[#1E2430]">
+                  <div className="flex items-center gap-3 p-2.5 rounded-md bg-[#17181B] border border-[#2C2F34]">
                     <img
                       src={uploadedVideoThumb}
                       alt="Uploaded video frame"
-                      className="w-24 aspect-video object-cover rounded border border-[#242B3A] shrink-0"
+                      className="w-24 aspect-video object-cover rounded border border-[#2C2F34] shrink-0"
                     />
                     <div className="min-w-0">
-                      <div className="text-xs font-semibold text-[#4ADE80]">
-                        Video Ready for Upload & Studio Attach
+                      <div className="text-xs font-medium text-[#3FB37F]">
+                        Video ready for upload
                       </div>
-                      <div className="text-[11px] text-[#94A3B8] truncate">
-                        {uploadedVideoFile?.type || 'video/mp4'} · Auto-attaches to Studio canvas
+                      <div className="text-[11px] text-[#9A9EA6] truncate">
+                        {uploadedVideoFile?.type || 'video/mp4'} · Auto-attaches to studio
                       </div>
                     </div>
                   </div>
@@ -2109,19 +2106,19 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
               </div>
             )}
 
-            {/* TAB 3: SRT / TEXT (+ AUDIO TRANSCRIPTION) */}
+            {/* TAB 3: SRT / TEXT */}
             {inputTab === 'srt' && (
-              <div className="border border-[#1E2430] bg-[#0B0E14] rounded-xl p-4 space-y-2.5">
+              <div className="bg-[#0F1012] border border-[#2C2F34] rounded-lg p-4 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="text-xs font-medium text-[#CBD5E1]">
-                    English Source Transcript or .SRT Subtitles
+                  <label className="text-xs font-medium text-[#9A9EA6]">
+                    English transcript or .SRT subtitles
                   </label>
-                  <label className="px-2.5 py-1 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] rounded text-xs text-[#60A5FA] flex items-center gap-1.5 cursor-pointer">
-                    <Mic className="w-3.5 h-3.5" />
+                  <label className="studio-btn-secondary px-2.5 py-1 text-xs flex items-center gap-1.5 cursor-pointer">
+                    <Mic className="w-3.5 h-3.5 text-[#E8833A]" strokeWidth={1.75} />
                     <span>
                       {isTranscribingAudio
-                        ? 'Transcribing with Gemini...'
-                        : 'Upload Audio to Transcribe'}
+                        ? 'Transcribing...'
+                        : 'Upload audio to transcribe'}
                     </span>
                     <input
                       type="file"
@@ -2137,30 +2134,30 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                   disabled={isRunning}
                   value={rawTranscript}
                   onChange={(e) => setRawTranscript(e.target.value)}
-                  placeholder="Paste English .SRT blocks or raw English recap narration sentences..."
-                  className="w-full p-3 bg-[#11151E] border border-[#242B3A] rounded-lg text-xs font-mono-tabular text-white focus:outline-none focus:border-[#3B82F6]"
+                  placeholder="Paste English .SRT blocks or raw English narration sentences..."
+                  className="studio-input w-full p-3 text-xs font-mono-tabular"
                 />
               </div>
             )}
-            {/* TAB 4: MY OWN SCRIPT (ကိုယ်ပိုင် Script) */}
+
+            {/* TAB 4: MY OWN SCRIPT */}
             {inputTab === 'script' && (
-              <div className="border border-[#1E2430] bg-[#0B0E14] rounded-xl p-4 space-y-4">
-                {/* 4a. Paste Script + Split into Scenes */}
+              <div className="bg-[#0F1012] border border-[#2C2F34] rounded-lg p-4 space-y-4">
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label className="text-xs font-semibold text-white font-myanmar">
-                      Paste Your Burmese / English Narration Script{' '}
-                      <span className="text-[#94A3B8] font-normal">
-                        (Optional [00:45] timestamp pin at line start)
+                    <label className="text-xs font-medium text-[#E8E9EB] font-myanmar">
+                      Narration script{' '}
+                      <span className="text-[#9A9EA6] font-normal">
+                        (Optional [00:45] timestamp at line start)
                       </span>
                     </label>
                     <button
                       type="button"
                       disabled={isRunning}
                       onClick={() => handleSplitScriptToScenes()}
-                      className="px-2.5 py-1 bg-[#1E293B] hover:bg-[#28354C] border border-[#3B82F6]/50 rounded text-[11px] font-semibold text-[#60A5FA] cursor-pointer"
+                      className="studio-btn-secondary px-2.5 py-1 text-[11px] cursor-pointer"
                     >
-                      Split into Scenes ({segmentScriptIntoScenes(rawScriptText).length})
+                      Split into scenes ({segmentScriptIntoScenes(rawScriptText).length})
                     </button>
                   </div>
 
@@ -2174,16 +2171,15 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                     }}
                     onBlur={() => handleSplitScriptToScenes()}
                     placeholder="[00:00] မြန်မာဇာတ်လမ်း နောက်ခံစကားပြော စာသားများကို ဤနေရာတွင် ထည့်သွင်းပါ..."
-                    className="w-full p-3 bg-[#11151E] border border-[#242B3A] rounded-lg text-xs text-white font-myanmar focus:outline-none focus:border-[#3B82F6]"
+                    className="studio-input w-full p-3 text-xs font-myanmar"
                   />
 
-                  {/* AI Fidelity Toggle */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                     <label
-                      className={`p-2.5 rounded-lg border text-xs flex items-center gap-2 cursor-pointer ${
+                      className={`p-2.5 rounded-md border text-xs flex items-center gap-2 cursor-pointer ${
                         scriptExactWords
-                          ? 'bg-[#132038] border-[#3B82F6] text-white'
-                          : 'bg-[#11151E] border-[#242B3A] text-[#94A3B8]'
+                          ? 'bg-[#1F2125] border-[#E8833A] text-[#E8E9EB]'
+                          : 'bg-[#17181B] border-[#2C2F34] text-[#9A9EA6]'
                       }`}
                     >
                       <input
@@ -2191,16 +2187,16 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                         name="scriptFidelity"
                         checked={scriptExactWords}
                         onChange={() => setScriptExactWords(true)}
-                        className="accent-[#3B82F6]"
+                        className="accent-[#E8833A]"
                       />
-                      <span>Use my words exactly (no AI rewriting)</span>
+                      <span>Use my words exactly</span>
                     </label>
 
                     <label
-                      className={`p-2.5 rounded-lg border text-xs flex items-center gap-2 cursor-pointer ${
+                      className={`p-2.5 rounded-md border text-xs flex items-center gap-2 cursor-pointer ${
                         !scriptExactWords
-                          ? 'bg-[#132038] border-[#3B82F6] text-white'
-                          : 'bg-[#11151E] border-[#242B3A] text-[#94A3B8]'
+                          ? 'bg-[#1F2125] border-[#E8833A] text-[#E8E9EB]'
+                          : 'bg-[#17181B] border-[#2C2F34] text-[#9A9EA6]'
                       }`}
                     >
                       <input
@@ -2208,35 +2204,35 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                         name="scriptFidelity"
                         checked={!scriptExactWords}
                         onChange={() => setScriptExactWords(false)}
-                        className="accent-[#3B82F6]"
+                        className="accent-[#E8833A]"
                       />
-                      <span>Polish with AI (fixes spelling/flow only)</span>
+                      <span>Polish spelling & flow</span>
                     </label>
                   </div>
                 </div>
 
-                {/* 4b. Visual Source Selector: (a) Video | (b) AI Images (Part 2) | (c) My Uploaded Images */}
-                <div className="pt-3 border-t border-[#181E2B] space-y-2.5">
-                  <div className="text-xs font-semibold text-white">
-                    Visual Source for Script
+                {/* Visual Source Selector */}
+                <div className="pt-3 border-t border-[#2C2F34] space-y-2.5">
+                  <div className="text-xs font-semibold text-[#E8E9EB]">
+                    Visual source
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <button
                       type="button"
                       disabled={isRunning}
                       onClick={() => setScriptVisualSource('images')}
-                      className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                      className={`p-2.5 rounded-md border text-left transition-colors cursor-pointer ${
                         scriptVisualSource === 'images'
-                          ? 'bg-[#132038] border-[#3B82F6] text-white'
-                          : 'bg-[#11151E] border-[#242B3A] text-[#94A3B8] hover:text-white'
+                          ? 'bg-[#1F2125] border-[#E8833A] text-[#E8E9EB]'
+                          : 'bg-[#17181B] border-[#2C2F34] text-[#9A9EA6] hover:text-[#E8E9EB]'
                       }`}
                     >
-                      <div className="flex items-center gap-1.5 text-xs font-semibold">
-                        <ImageIcon className="w-3.5 h-3.5 text-[#4ADE80]" />
-                        <span>My Uploaded Images</span>
+                      <div className="flex items-center gap-1.5 text-xs font-medium">
+                        <ImageIcon className="w-3.5 h-3.5 text-[#3FB37F]" strokeWidth={1.75} />
+                        <span>Uploaded images</span>
                       </div>
-                      <div className="text-[10px] opacity-80 mt-0.5">
-                        JPG/PNG with Ken Burns zoom/pan
+                      <div className="text-[11px] text-[#9A9EA6] mt-0.5">
+                        JPG/PNG with pan & zoom motion
                       </div>
                     </button>
 
@@ -2244,45 +2240,27 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                       type="button"
                       disabled={isRunning}
                       onClick={() => setScriptVisualSource('video')}
-                      className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                      className={`p-2.5 rounded-md border text-left transition-colors cursor-pointer ${
                         scriptVisualSource === 'video'
-                          ? 'bg-[#132038] border-[#3B82F6] text-white'
-                          : 'bg-[#11151E] border-[#242B3A] text-[#94A3B8] hover:text-white'
+                          ? 'bg-[#1F2125] border-[#E8833A] text-[#E8E9EB]'
+                          : 'bg-[#17181B] border-[#2C2F34] text-[#9A9EA6] hover:text-[#E8E9EB]'
                       }`}
                     >
-                      <div className="flex items-center gap-1.5 text-xs font-semibold">
-                        <Film className="w-3.5 h-3.5 text-[#60A5FA]" />
-                        <span>Video (YT / MP4)</span>
+                      <div className="flex items-center gap-1.5 text-xs font-medium">
+                        <Film className="w-3.5 h-3.5 text-[#E8833A]" strokeWidth={1.75} />
+                        <span>Video (YouTube / MP4)</span>
                       </div>
-                      <div className="text-[10px] opacity-80 mt-0.5">
+                      <div className="text-[11px] text-[#9A9EA6] mt-0.5">
                         Auto-matches script lines to scenes
                       </div>
                     </button>
-
-                    <div
-                      className="p-2.5 rounded-lg border border-dashed border-[#2B3548] bg-[#0E131C] text-left opacity-70"
-                      title="AI-generated scene images arrive in Part 2"
-                    >
-                      <div className="flex items-center justify-between gap-1 text-xs font-semibold text-[#94A3B8]">
-                        <span className="flex items-center gap-1.5">
-                          <Sparkles className="w-3.5 h-3.5 text-[#FBBF24]" />
-                          <span>AI Images</span>
-                        </span>
-                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-[#1E293B] text-[#FBBF24]">
-                          Part 2
-                        </span>
-                      </div>
-                      <div className="text-[10px] text-[#64748B] mt-0.5">
-                        Handled in upgrade part 2
-                      </div>
-                    </div>
                   </div>
 
                   {scriptVisualSource === 'images' ? (
-                    <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-[#11151E] border border-[#1E2430]">
-                      <label className="px-3 py-1.5 bg-[#1E293B] hover:bg-[#28354C] border border-[#3B82F6]/50 rounded-lg text-xs font-semibold text-[#60A5FA] flex items-center gap-1.5 cursor-pointer">
-                        <Upload className="w-3.5 h-3.5" />
-                        <span>Upload Scene Images (Multiple JPG/PNG)</span>
+                    <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-md bg-[#17181B] border border-[#2C2F34]">
+                      <label className="studio-btn-secondary px-3 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer">
+                        <Upload className="w-3.5 h-3.5 text-[#E8833A]" strokeWidth={1.75} />
+                        <span>Upload scene images</span>
                         <input
                           type="file"
                           multiple
@@ -2291,32 +2269,32 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                           className="hidden"
                         />
                       </label>
-                      <span className="text-[11px] font-mono-tabular text-[#94A3B8]">
+                      <span className="text-[11px] font-mono-tabular text-[#9A9EA6]">
                         {scriptScenes.filter((s) => Boolean(s.imageUrl)).length}/
                         {scriptScenes.length} scenes have images
                       </span>
                     </div>
                   ) : (
-                    <div className="p-3 rounded-lg bg-[#11151E] border border-[#1E2430] space-y-2.5">
-                      <div className="flex items-center gap-2">
+                    <div className="p-3 rounded-md bg-[#17181B] border border-[#2C2F34] space-y-2.5">
+                      <div className="flex items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => setScriptVideoType('youtube')}
                           className={`px-2.5 py-1 rounded text-xs font-medium cursor-pointer ${
                             scriptVideoType === 'youtube'
-                              ? 'bg-[#3B82F6] text-white'
-                              : 'bg-[#0B0E14] text-[#94A3B8]'
+                              ? 'bg-[#E8833A] text-[#120E0B]'
+                              : 'bg-[#0F1012] text-[#9A9EA6]'
                           }`}
                         >
-                          YouTube Link
+                          YouTube link
                         </button>
                         <button
                           type="button"
                           onClick={() => setScriptVideoType('upload')}
                           className={`px-2.5 py-1 rounded text-xs font-medium cursor-pointer ${
                             scriptVideoType === 'upload'
-                              ? 'bg-[#3B82F6] text-white'
-                              : 'bg-[#0B0E14] text-[#94A3B8]'
+                              ? 'bg-[#E8833A] text-[#120E0B]'
+                              : 'bg-[#0F1012] text-[#9A9EA6]'
                           }`}
                         >
                           Upload MP4/MOV
@@ -2330,16 +2308,16 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                           value={youtubeUrl}
                           onChange={(e) => setYoutubeUrl(e.target.value)}
                           placeholder="https://www.youtube.com/watch?v=..."
-                          className="w-full px-3 py-2 bg-[#0B0E14] border border-[#242B3A] rounded-lg text-xs text-white"
+                          className="studio-input w-full px-3 py-2 text-xs"
                         />
                       ) : (
-                        <label className="flex items-center justify-between px-3 py-2 rounded-lg border border-dashed border-[#2B3548] hover:border-[#3B82F6] cursor-pointer text-xs text-[#CBD5E1]">
+                        <label className="flex items-center justify-between px-3 py-2 rounded-md border border-dashed border-[#2C2F34] hover:border-[#E8833A] cursor-pointer text-xs text-[#9A9EA6]">
                           <span>
                             {uploadedVideoFile
                               ? `${uploadedVideoFile.name} (${(uploadedVideoFile.size / 1048576).toFixed(1)} MB)`
                               : 'Choose MP4 / MOV / WEBM video file...'}
                           </span>
-                          <Upload className="w-4 h-4 text-[#60A5FA]" />
+                          <Upload className="w-4 h-4 text-[#E8833A]" strokeWidth={1.75} />
                           <input
                             type="file"
                             accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
@@ -2352,11 +2330,11 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                   )}
                 </div>
 
-                {/* 4c. Editable Scene List (text, [mm:ss] start time, image, Preview TTS) */}
-                <div className="pt-3 border-t border-[#181E2B] space-y-2">
+                {/* Editable Scene List */}
+                <div className="pt-3 border-t border-[#2C2F34] space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-white">
-                      Editable Script Scenes ({scriptScenes.length})
+                    <span className="text-xs font-semibold text-[#E8E9EB]">
+                      Scenes ({scriptScenes.length})
                     </span>
                     <button
                       type="button"
@@ -2371,10 +2349,10 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                           },
                         ])
                       }
-                      className="px-2.5 py-1 bg-[#19202E] hover:bg-[#232C3F] border border-[#2B3548] rounded text-[11px] text-[#60A5FA] flex items-center gap-1 cursor-pointer"
+                      className="studio-btn-secondary px-2.5 py-1 text-[11px] flex items-center gap-1 cursor-pointer"
                     >
-                      <Plus className="w-3 h-3" />
-                      <span>Add Scene</span>
+                      <Plus className="w-3 h-3 text-[#E8833A]" strokeWidth={1.75} />
+                      <span>Add scene</span>
                     </button>
                   </div>
 
@@ -2382,11 +2360,10 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                     {scriptScenes.map((scene, sIdx) => (
                       <div
                         key={scene.id}
-                        className="p-2.5 rounded-lg bg-[#11151E] border border-[#1E2430] flex flex-col sm:flex-row gap-2.5 items-start"
+                        className="p-2.5 rounded-md bg-[#17181B] border border-[#2C2F34] flex flex-col sm:flex-row gap-2.5 items-start"
                       >
-                        {/* Scene Image Thumbnail / Picker */}
                         <label
-                          className="w-20 h-14 rounded border border-[#242B3A] bg-[#0B0E14] overflow-hidden shrink-0 flex items-center justify-center cursor-pointer hover:border-[#3B82F6]"
+                          className="w-20 h-14 rounded border border-[#2C2F34] bg-[#0F1012] overflow-hidden shrink-0 flex items-center justify-center cursor-pointer hover:border-[#E8833A]"
                           title="Click to attach or change scene image"
                         >
                           {scene.imageUrl ? (
@@ -2396,8 +2373,8 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                               className="w-full h-full object-cover"
                             />
                           ) : (
-                            <div className="text-[10px] text-[#64748B] flex flex-col items-center gap-0.5">
-                              <ImageIcon className="w-3.5 h-3.5" />
+                            <div className="text-[10px] text-[#6B7079] flex flex-col items-center gap-0.5">
+                              <ImageIcon className="w-3.5 h-3.5" strokeWidth={1.75} />
                               <span>Img</span>
                             </div>
                           )}
@@ -2409,14 +2386,13 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                           />
                         </label>
 
-                        {/* Scene Text + Optional [mm:ss] Start Time */}
                         <div className="flex-1 min-w-0 w-full space-y-1.5">
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="text-[11px] font-mono-tabular text-[#60A5FA] font-semibold">
-                              Scene #{sIdx + 1}
+                            <span className="text-[11px] font-mono-tabular text-[#E8833A] font-semibold">
+                              Scene {sIdx + 1}
                             </span>
                             <div className="flex items-center gap-1.5">
-                              <Clock className="w-3 h-3 text-[#64748B]" />
+                              <Clock className="w-3 h-3 text-[#6B7079]" strokeWidth={1.75} />
                               <input
                                 type="text"
                                 value={scene.startTimeText}
@@ -2431,23 +2407,23 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                                   );
                                 }}
                                 placeholder="00:00 (auto)"
-                                className="w-24 px-2 py-0.5 bg-[#0B0E14] border border-[#242B3A] rounded text-[11px] font-mono-tabular text-white"
+                                className="studio-input w-24 px-2 py-0.5 text-[11px] font-mono-tabular"
                               />
                               <button
                                 type="button"
                                 onClick={() => handlePreviewSceneTts(scene)}
                                 disabled={!scene.text.trim()}
-                                className="px-2 py-0.5 bg-[#19202E] hover:bg-[#2563EB] disabled:opacity-40 border border-[#2B3548] rounded text-[11px] text-white flex items-center gap-1 cursor-pointer"
+                                className="studio-btn-secondary px-2 py-0.5 disabled:opacity-40 text-[11px] flex items-center gap-1 cursor-pointer"
                               >
                                 {previewingSceneId === scene.id ? (
                                   <>
-                                    <Square className="w-2.5 h-2.5" />
+                                    <Square className="w-2.5 h-2.5" strokeWidth={1.75} />
                                     <span>Stop</span>
                                   </>
                                 ) : (
                                   <>
-                                    <Play className="w-2.5 h-2.5 text-[#4ADE80]" />
-                                    <span>Preview TTS</span>
+                                    <Play className="w-2.5 h-2.5 text-[#3FB37F]" strokeWidth={1.75} />
+                                    <span>Preview</span>
                                   </>
                                 )}
                               </button>
@@ -2461,10 +2437,10 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                                       .map((item, k) => ({ ...item, id: k + 1 }))
                                   )
                                 }
-                                className="p-1 text-[#94A3B8] hover:text-[#FCA5A5] disabled:opacity-30 cursor-pointer"
+                                className="p-1 text-[#9A9EA6] hover:text-[#E5534B] disabled:opacity-30 cursor-pointer"
                                 title="Remove scene"
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
+                                <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
                               </button>
                             </div>
                           </div>
@@ -2486,7 +2462,7 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                                 )
                               );
                             }}
-                            className="w-full px-2.5 py-1.5 bg-[#0B0E14] border border-[#242B3A] rounded text-xs text-white font-myanmar focus:outline-none focus:border-[#3B82F6]"
+                            className="studio-input w-full px-2.5 py-1.5 text-xs font-myanmar"
                           />
                         </div>
                       </div>
@@ -2497,14 +2473,14 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
             )}
           </div>
 
-          {/* 3. METADATA & VOICE SETTINGS (Auto-filled for Link / Upload if left blank) */}
+          {/* 3. METADATA & VOICE SETTINGS */}
           <div className="space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-[#CBD5E1] mb-1">
-                  English Title{' '}
+                <label className="block text-xs font-medium text-[#9A9EA6] mb-1">
+                  English title{' '}
                   {inputTab !== 'srt' && (
-                    <span className="text-[11px] text-[#64748B]">(Auto-filled if blank)</span>
+                    <span className="text-[11px] text-[#6B7079]">(Auto-filled if blank)</span>
                   )}
                 </label>
                 <input
@@ -2515,17 +2491,17 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                   placeholder={
                     inputTab === 'srt'
                       ? 'e.g. Abyssal Trench 1984'
-                      : 'Auto-detected by Gemini...'
+                      : 'Auto-detected...'
                   }
-                  className="w-full px-3 py-2 bg-[#0B0E14] border border-[#242B3A] rounded-lg text-xs text-white"
+                  className="studio-input w-full px-3 py-2 text-xs"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[#CBD5E1] mb-1 font-myanmar">
-                  Myanmar Title (မြန်မာခေါင်းစဉ်){' '}
+                <label className="block text-xs font-medium text-[#9A9EA6] mb-1 font-myanmar">
+                  Myanmar title (မြန်မာခေါင်းစဉ်){' '}
                   {inputTab !== 'srt' && (
-                    <span className="text-[11px] text-[#64748B]">(Auto-filled)</span>
+                    <span className="text-[11px] text-[#6B7079]">(Auto-filled)</span>
                   )}
                 </label>
                 <input
@@ -2534,21 +2510,21 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                   value={myanmarTitle}
                   onChange={(e) => setMyanmarTitle(e.target.value)}
                   placeholder="အလိုအလျောက် ဖြည့်ပေးပါမည်..."
-                  className="w-full px-3 py-2 bg-[#0B0E14] border border-[#242B3A] rounded-lg text-xs text-white font-myanmar"
+                  className="studio-input w-full px-3 py-2 text-xs font-myanmar"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs font-medium text-[#CBD5E1] mb-1">
+                <label className="block text-xs font-medium text-[#9A9EA6] mb-1">
                   Category
                 </label>
                 <select
                   disabled={isRunning}
                   value={category}
                   onChange={(e) => setCategory(e.target.value as RecapCategory)}
-                  className="w-full px-3 py-2 bg-[#0B0E14] border border-[#242B3A] rounded-lg text-xs text-white"
+                  className="studio-select w-full px-3 py-2 text-xs"
                 >
                   {VALID_CATEGORIES.map((cat) => (
                     <option key={cat} value={cat}>
@@ -2559,14 +2535,14 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[#CBD5E1] mb-1">
-                  Output Ratio
+                <label className="block text-xs font-medium text-[#9A9EA6] mb-1">
+                  Output ratio
                 </label>
                 <select
                   disabled={isRunning}
                   value={outputRatio}
                   onChange={(e) => setOutputRatio(e.target.value as OutputRatio)}
-                  className="w-full px-3 py-2 bg-[#0B0E14] border border-[#242B3A] rounded-lg text-xs text-white font-mono-tabular"
+                  className="studio-select w-full px-3 py-2 text-xs font-mono-tabular"
                 >
                   <option value="16:9">16:9 (1920×1080)</option>
                   <option value="9:16">9:16 (1080×1920)</option>
@@ -2576,14 +2552,14 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
 
               <div>
                 <div className="flex items-center justify-between gap-2 mb-1">
-                  <label className="block text-xs font-medium text-[#CBD5E1]">
-                    Narrator Voice
+                  <label className="block text-xs font-medium text-[#9A9EA6]">
+                    Narrator voice
                   </label>
                   <span
                     className={`px-1.5 py-0.5 rounded text-[10px] font-mono-tabular border ${
                       ttsEngine === 'gemini'
-                        ? 'bg-[#2A1D12] border-[#D97706]/60 text-[#FBBF24]'
-                        : 'bg-[#0F241B] border-[#16A34A]/60 text-[#4ADE80]'
+                        ? 'bg-[#1F2125] border-[#D9A23A]/50 text-[#D9A23A]'
+                        : 'bg-[#1F2125] border-[#3FB37F]/50 text-[#3FB37F]'
                     }`}
                   >
                     {ttsEngine === 'gemini' ? 'Gemini TTS' : 'Edge TTS'}
@@ -2593,10 +2569,10 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                   disabled={isRunning}
                   value={voicePersona}
                   onChange={(e) => setVoicePersona(e.target.value as EdgeVoiceId)}
-                  className="w-full px-3 py-2 bg-[#0B0E14] border border-[#242B3A] rounded-lg text-xs text-white"
+                  className="studio-select w-full px-3 py-2 text-xs"
                 >
-                  <option value="my-MM-ThihaNeural">Thiha (Male Narrator)</option>
-                  <option value="my-MM-NilarNeural">Nilar (Female Narrator)</option>
+                  <option value="my-MM-ThihaNeural">Thiha (Male narrator)</option>
+                  <option value="my-MM-NilarNeural">Nilar (Female narrator)</option>
                 </select>
               </div>
             </div>
@@ -2606,13 +2582,13 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
           {(isRunning ||
             stepStatuses.fetching !== 'pending' ||
             progressDetail !== '') && (
-            <div className="border border-[#242B3A] bg-[#0B0E14] rounded-xl p-4 space-y-3">
+            <div className="bg-[#0F1012] border border-[#2C2F34] rounded-lg p-3.5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-white">
-                  Pipeline Progress
+                <span className="text-xs font-semibold text-[#E8E9EB]">
+                  Progress
                 </span>
                 {progressDetail && (
-                  <span className="text-[11px] text-[#60A5FA] font-myanmar">
+                  <span className="text-[11px] text-[#E8833A] font-myanmar">
                     {progressDetail}
                   </span>
                 )}
@@ -2625,16 +2601,16 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                   return (
                     <div
                       key={st.key}
-                      className={`rounded-lg border p-2.5 flex flex-col gap-1 transition-colors ${
+                      className={`rounded-md border p-2 flex flex-col gap-1 transition-colors ${
                         status === 'done'
-                          ? 'bg-[#0F241B] border-[#16A34A]/60 text-[#4ADE80]'
+                          ? 'bg-[#1F2125] border-[#3FB37F]/50 text-[#3FB37F]'
                           : status === 'active'
-                          ? 'bg-[#132038] border-[#3B82F6] text-white'
+                          ? 'bg-[#1F2125] border-[#E8833A] text-[#E8E9EB]'
                           : status === 'error'
-                          ? 'bg-[#3B1D24] border-[#DC2626] text-[#FCA5A5]'
+                          ? 'bg-[#17181B] border-[#E5534B] text-[#E5534B]'
                           : status === 'skipped'
-                          ? 'bg-[#141821] border-[#242B3A] text-[#64748B]'
-                          : 'bg-[#11151E] border-[#1E2430] text-[#64748B]'
+                          ? 'bg-[#17181B] border-[#2C2F34] text-[#6B7079]'
+                          : 'bg-[#17181B] border-[#2C2F34] text-[#6B7079]'
                       }`}
                     >
                       <div className="flex items-center justify-between">
@@ -2642,16 +2618,16 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                           0{idx + 1}
                         </span>
                         {status === 'active' && (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#60A5FA]" />
+                          <Loader2 className="w-3 h-3 animate-spin text-[#E8833A]" strokeWidth={1.75} />
                         )}
                         {status === 'done' && (
-                          <CheckCircle2 className="w-3.5 h-3.5 text-[#4ADE80]" />
+                          <CheckCircle2 className="w-3 h-3 text-[#3FB37F]" strokeWidth={1.75} />
                         )}
                         {status === 'error' && (
-                          <AlertTriangle className="w-3.5 h-3.5 text-[#F87171]" />
+                          <AlertTriangle className="w-3 h-3 text-[#E5534B]" strokeWidth={1.75} />
                         )}
                       </div>
-                      <div className="text-[11px] font-semibold leading-tight flex items-center justify-between gap-1">
+                      <div className="text-[11px] font-medium leading-tight flex items-center justify-between gap-1">
                         <span>{st.labelEn}</span>
                         {isDl && status !== 'pending' && status !== 'skipped' && (
                           <span className="font-mono-tabular text-[10px]">
@@ -2659,7 +2635,7 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                           </span>
                         )}
                       </div>
-                      <div className="text-[10px] font-myanmar opacity-85">
+                      <div className="text-[10px] font-myanmar opacity-80">
                         {status === 'skipped'
                           ? isDl
                             ? 'မလိုအပ်ပါ'
@@ -2667,9 +2643,9 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                           : st.labelMm}
                       </div>
                       {isDl && status === 'active' && (
-                        <div className="w-full h-1 bg-[#0B0E14] rounded-full overflow-hidden mt-0.5">
+                        <div className="w-full h-1 bg-[#0F1012] rounded-full overflow-hidden mt-0.5">
                           <div
-                            className="h-full bg-[#3B82F6] transition-all duration-300"
+                            className="h-full bg-[#E8833A] transition-all duration-300"
                             style={{ width: `${Math.max(4, downloadPercent)}%` }}
                           />
                         </div>
@@ -2680,50 +2656,55 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
               </div>
 
               {downloadStageText && stepStatuses.downloading !== 'skipped' && (
-                <div className="text-[11px] font-mono-tabular text-[#94A3B8] flex items-center justify-between gap-2 pt-1 border-t border-[#181E2B]">
+                <div className="text-[11px] font-mono-tabular text-[#9A9EA6] flex items-center justify-between gap-2 pt-1.5 border-t border-[#2C2F34]">
                   <span className="truncate">{downloadStageText}</span>
-                  <span className="text-[#60A5FA] shrink-0">{downloadPercent}%</span>
+                  <span className="text-[#E8833A] shrink-0">{downloadPercent}%</span>
                 </div>
               )}
             </div>
           )}
 
-          {/* SERVER DOWNLOAD FALLBACK NOTICE (exact reason if YouTube blocks server download) */}
+          {/* SERVER DOWNLOAD FALLBACK NOTICE */}
           {downloadWarning && !bilingualError && (
-            <div className="p-3 rounded-xl bg-[#2D2114] border border-[#854D0E] text-xs space-y-1">
-              <div className="flex items-center gap-2 font-semibold text-[#FCD34D]">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
+            <div className="studio-panel border-l-[3px] border-l-[#D9A23A] p-3 text-xs space-y-1">
+              <div className="flex items-center gap-2 font-medium text-[#E8E9EB]">
+                <AlertTriangle className="w-4 h-4 text-[#D9A23A] shrink-0" strokeWidth={1.75} />
                 <span>
-                  Server Video Download Notice ({downloadWarning.code}) — Analysis continues; you can upload the MP4 manually to render
+                  Server download skipped ({downloadWarning.code}) — Analysis continues; upload the MP4 manually to render
                 </span>
               </div>
-              <div className="text-[#FDE68A]">{downloadWarning.en}</div>
-              <div className="text-[#FDE68A]/90 font-myanmar">{downloadWarning.mm}</div>
+              <div className="text-[#9A9EA6]">{downloadWarning.en}</div>
+              <div className="text-[#9A9EA6] font-myanmar">{downloadWarning.mm}</div>
               {downloadWarning.detail && (
-                <div className="text-[11px] font-mono-tabular text-[#FDE68A]/80 bg-[#1B130B] border border-[#653B0C] rounded px-2 py-1 break-words">
-                  Detail: {downloadWarning.detail}
-                </div>
+                <details className="text-[11px] text-[#9A9EA6] pt-0.5">
+                  <summary className="cursor-pointer hover:text-[#E8E9EB]">
+                    Technical details
+                  </summary>
+                  <div className="mt-1 font-mono-tabular bg-[#0F1012] border border-[#2C2F34] rounded px-2 py-1 break-words">
+                    {downloadWarning.detail}
+                  </div>
+                </details>
               )}
             </div>
           )}
 
-          {/* 5. BILINGUAL BURMESE + ENGLISH ERROR MESSAGE WITH DETAIL & RETRY BUTTON */}
+          {/* 5. BILINGUAL ERROR MESSAGE */}
           {bilingualError && (
-            <div className="p-3.5 rounded-xl bg-[#3B1D24] border border-[#7F2D3B] space-y-2.5">
+            <div className="studio-panel border-l-[3px] border-l-[#E5534B] p-3.5 space-y-2.5">
               <div className="flex items-start gap-2.5">
-                <AlertTriangle className="w-4 h-4 text-[#F87171] shrink-0 mt-0.5" />
-                <div className="space-y-1.5 flex-1 min-w-0">
+                <AlertTriangle className="w-4 h-4 text-[#E5534B] shrink-0 mt-0.5" strokeWidth={1.75} />
+                <div className="space-y-1 flex-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     {bilingualError.code && (
-                      <span className="text-[10px] font-mono-tabular px-1.5 py-0.5 rounded bg-[#581C26] text-[#FECACA] border border-[#7F2D3B]">
+                      <span className="text-[10px] font-mono-tabular px-1.5 py-0.5 rounded bg-[#1F2125] text-[#E5534B] border border-[#2C2F34]">
                         {bilingualError.code}
                       </span>
                     )}
-                    <span className="text-xs font-semibold text-[#FECACA]">
+                    <span className="text-xs font-medium text-[#E8E9EB]">
                       {bilingualError.en}
                     </span>
                   </div>
-                  <div className="text-xs text-[#FCA5A5] font-myanmar">
+                  <div className="text-xs text-[#9A9EA6] font-myanmar">
                     {bilingualError.mm}
                   </div>
                   {bilingualError.rateLimitUrl && (
@@ -2732,16 +2713,21 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                         href={bilingualError.rateLimitUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#93C5FD] hover:text-white underline"
+                        className="inline-flex items-center gap-1 text-xs font-medium text-[#E8833A] hover:text-[#F0954F] underline"
                       >
-                        Check Gemini Free Tier Quota &amp; Limits: {bilingualError.rateLimitUrl} ↗
+                        Check free tier quota limits
                       </a>
                     </div>
                   )}
                   {bilingualError.detail && (
-                    <div className="text-[11px] font-mono-tabular text-[#FDA4AF]/90 bg-[#271117] border border-[#5C232D] rounded-lg px-2.5 py-1.5 break-words">
-                      Detail: {bilingualError.detail}
-                    </div>
+                    <details className="text-[11px] text-[#9A9EA6] pt-0.5">
+                      <summary className="cursor-pointer hover:text-[#E8E9EB]">
+                        Technical details
+                      </summary>
+                      <div className="mt-1 font-mono-tabular bg-[#0F1012] border border-[#2C2F34] rounded px-2.5 py-1.5 break-words">
+                        {bilingualError.detail}
+                      </div>
+                    </details>
                   )}
                 </div>
               </div>
@@ -2750,10 +2736,10 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                   type="button"
                   onClick={() => runJobCreationPipeline()}
                   disabled={isRunning}
-                  className="px-3.5 py-1.5 bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 cursor-pointer"
+                  className="studio-btn-secondary px-3 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span className="font-myanmar">Retry (ပြန်လည်ကြိုးစားမည်)</span>
+                  <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  <span className="font-myanmar">Retry (ပြန်ကြိုးစားမည်)</span>
                 </button>
               </div>
             </div>
@@ -2761,23 +2747,23 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
         </div>
 
         {/* Footer Actions */}
-        <div className="px-4 sm:px-6 py-3.5 border-t border-[#1E2430] bg-[#0D1118] flex flex-wrap items-center justify-between gap-3">
-          <div className="text-[11px] text-[#94A3B8] font-myanmar">
+        <div className="px-4 sm:px-5 py-3.5 border-t border-[#2C2F34] bg-[#17181B] flex flex-wrap items-center justify-between gap-3">
+          <div className="text-[11px] text-[#9A9EA6] font-myanmar">
             {inputTab === 'script'
               ? `ကိုယ်ပိုင် Script · ${scriptScenes.length} scenes · ${
-                  scriptExactWords ? 'Exact Words' : 'AI Spell-Polish'
+                  scriptExactWords ? 'Exact words' : 'Polish flow'
                 }`
               : jobMode === 'recap'
-              ? `Recap Mode · Target ~${targetMinutes} min`
-              : `Translate Mode · 1:1 Timing ${translateWithDubbing ? '+ TTS' : '(Subtitles)'}`}
+              ? `Recap · ~${targetMinutes} min`
+              : `Translate · 1:1 timing ${translateWithDubbing ? '+ voice' : '(subtitles)'}`}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 ml-auto">
+          <div className="flex flex-wrap items-center gap-2 ml-auto">
             <button
               type="button"
               onClick={onClose}
               disabled={isRunning}
-              className="px-3.5 py-2 text-xs font-medium text-[#94A3B8] hover:text-white disabled:opacity-40 cursor-pointer"
+              className="studio-btn-ghost px-3 py-1.5 text-xs disabled:opacity-40 cursor-pointer"
             >
               Cancel
             </button>
@@ -2789,14 +2775,14 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                   runJobCreationPipeline({ forceFiveMinRecapAndAutoMp4: true })
                 }
                 disabled={isRunning}
-                className="px-4 py-2 bg-[#16A34A] hover:bg-[#15803D] disabled:opacity-50 text-white text-xs font-semibold rounded-lg flex items-center gap-2 cursor-pointer"
+                className="studio-btn-secondary px-3.5 py-1.5 disabled:opacity-50 text-xs flex items-center gap-1.5 cursor-pointer"
               >
                 {isRunning ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#3FB37F]" strokeWidth={1.75} />
                 ) : (
-                  <Film className="w-3.5 h-3.5" />
+                  <Film className="w-3.5 h-3.5 text-[#3FB37F]" strokeWidth={1.75} />
                 )}
-                <span>Make 5-min Recap MP4</span>
+                <span>Make 5-min recap MP4</span>
               </button>
             )}
 
@@ -2804,24 +2790,24 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
               type="button"
               onClick={() => runJobCreationPipeline()}
               disabled={isRunning}
-              className="px-4 sm:px-5 py-2 bg-[#3B82F6] hover:bg-[#2563EB] disabled:opacity-50 text-white text-xs font-semibold rounded-lg flex items-center gap-2 cursor-pointer"
+              className="studio-btn-primary px-4 py-1.5 disabled:opacity-50 text-xs flex items-center gap-1.5 cursor-pointer"
             >
               {isRunning ? (
                 <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>Processing Job...</span>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.75} />
+                  <span>Processing...</span>
                 </>
               ) : (
                 <>
-                  <Sparkles className="w-3.5 h-3.5" />
+                  <Film className="w-3.5 h-3.5" strokeWidth={1.75} />
                   <span>
                     {inputTab === 'link'
-                      ? 'Analyze YouTube & Create'
+                      ? 'Analyze & create'
                       : inputTab === 'upload'
-                      ? 'Upload Video & Create'
+                      ? 'Upload & create'
                       : inputTab === 'script'
-                      ? 'Synthesize Script & Open Studio'
-                      : 'Create & Translate Now'}
+                      ? 'Generate & open studio'
+                      : 'Create & translate'}
                   </span>
                 </>
               )}
