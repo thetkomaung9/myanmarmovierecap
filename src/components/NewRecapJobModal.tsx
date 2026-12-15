@@ -163,12 +163,50 @@ function extractClientYoutubeId(rawUrl: string): string | null {
   return null;
 }
 
+const AI_BUSY_EN =
+  "Google's AI servers are very busy right now (503 high demand). We retried for about 2 minutes. Please wait 1–2 minutes and press Retry.";
+const AI_BUSY_MM =
+  'Google AI ဆာဗာများ ယခု အလွန်အလုပ်များနေပါသည် (503)။ ၂ မိနစ်ခန့် အလိုအလျောက် ပြန်ကြိုးစားပြီးပါပြီ။ ၁-၂ မိနစ်စောင့်ပြီး Retry ကို ထပ်နှိပ်ပါ။';
+
+function is503HighDemandMessage(text: string): boolean {
+  const lower = text.toLowerCase();
+  return (
+    /\b503\b/.test(lower) ||
+    lower.includes('high demand') ||
+    lower.includes('unavailable') ||
+    lower.includes('overloaded') ||
+    lower.includes('ai_busy')
+  );
+}
+
 function toBilingualError(
   err: unknown,
   explicitPayload?: Record<string, unknown>
 ): BilingualError {
   const payload = (explicitPayload as ApiErrorPayload | undefined) || extractApiErrorPayload(err);
   if (payload && typeof payload.error === 'string') {
+    const payloadText = `${payload.code || ''} ${payload.error} ${typeof payload.detail === 'string' ? payload.detail : ''}`;
+    if (
+      payload.code === 'AI_BUSY' ||
+      ((!payload.code || payload.code === 'PROCESSING_ERROR') &&
+        is503HighDemandMessage(payloadText))
+    ) {
+      return {
+        code: 'AI_BUSY',
+        en: payload.code === 'AI_BUSY' ? payload.error : AI_BUSY_EN,
+        mm:
+          payload.code === 'AI_BUSY' &&
+          typeof payload.errorMm === 'string' &&
+          payload.errorMm
+            ? payload.errorMm
+            : AI_BUSY_MM,
+        detail:
+          typeof payload.detail === 'string' && payload.detail
+            ? payload.detail
+            : payload.error,
+      };
+    }
+
     return {
       code: typeof payload.code === 'string' ? payload.code : undefined,
       en: payload.error,
@@ -226,6 +264,14 @@ function toBilingualError(
       code: 'VIDEO_TOO_LONG',
       en: 'Video is too long or exceeds the 350MB upload limit.',
       mm: 'ဗီဒီယိုသည် အလွန်ရှည်လျားနေပါသည် သို့မဟုတ် 350MB ထက် ကျော်လွန်နေပါသည်။',
+      detail: msg,
+    };
+  }
+  if (is503HighDemandMessage(msg)) {
+    return {
+      code: 'AI_BUSY',
+      en: AI_BUSY_EN,
+      mm: AI_BUSY_MM,
       detail: msg,
     };
   }

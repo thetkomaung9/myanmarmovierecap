@@ -511,10 +511,19 @@ export async function callGeminiWithQuota<T>(
     extractPromptTokenCount,
   } = options;
 
+  const flash1 = GEMINI_MODELS.FLASH_FALLBACK;
+  const flash2 = GEMINI_MODELS.FLASH_FALLBACK_2;
+  const candidateModels = [model, flash1, flash2].filter(
+    (m, idx, arr): m is string => Boolean(m) && arr.indexOf(m) === idx
+  );
+  const exhaustedDailyModels = new Set<string>();
+  const triedModels = new Set<string>([model]);
+
   let activeModel = model;
-  let usedFlashFallback = false;
+  let usedFlashFallback = !flash1 || flash1 === model;
   let retries429 = 0;
   let retries5xx = 0;
+  let retries503 = 0;
   let lastError: unknown;
 
   while (true) {
@@ -543,23 +552,29 @@ export async function callGeminiWithQuota<T>(
 
       if (isRateLimitError(err)) {
         if (isDailyQuotaExhausted(err)) {
-          const fallbackModel = GEMINI_MODELS.FLASH_FALLBACK;
-          if (
-            !usedFlashFallback &&
-            fallbackModel &&
-            fallbackModel !== activeModel
-          ) {
+          exhaustedDailyModels.add(activeModel);
+          const fallbackCandidates = [flash1, flash2].filter(
+            (m): m is string =>
+              Boolean(m) && m !== activeModel && !exhaustedDailyModels.has(m)
+          );
+          const nextFallback =
+            fallbackCandidates.find((m) => !triedModels.has(m)) ||
+            fallbackCandidates[0];
+
+          if (nextFallback) {
             usedFlashFallback = true;
+            triedModels.add(nextFallback);
             console.warn(
-              `[${contextLabel}] Daily Free Tier quota reached on ${activeModel}. Falling back once to Flash model (${fallbackModel}).`
+              `[${contextLabel}] Daily Free Tier quota reached on ${activeModel}. Falling back to Flash model (${nextFallback}).`
             );
-            activeModel = fallbackModel;
+            activeModel = nextFallback;
             retries429 = 0;
             retries5xx = 0;
+            retries503 = 0;
             onProgress?.({
               stage: "model_fallback",
-              model: fallbackModel,
-              message: `Main model daily limit reached (${model}) — retrying automatically with Flash model (${fallbackModel})... (ပင်မမော်ဒယ် နေ့စဉ်ကန့်သတ်ချက်ပြည့်သဖြင့် Flash မော်ဒယ်ဖြင့် ဆက်လုပ်နေပါသည်)`,
+              model: nextFallback,
+              message: `Main model daily limit reached (${model}) — retrying automatically with Flash model (${nextFallback})... (ပင်မမော်ဒယ် နေ့စဉ်ကန့်သတ်ချက်ပြည့်သဖြင့် Flash မော်ဒယ်ဖြင့် ဆက်လုပ်နေပါသည်)`,
             });
             continue;
           }
@@ -586,13 +601,99 @@ export async function callGeminiWithQuota<T>(
         continue;
       }
 
-      const fallbackModel = GEMINI_MODELS.FLASH_FALLBACK;
-      const canFallbackToFlash = Boolean(
-        !usedFlashFallback && fallbackModel && fallbackModel !== activeModel
+      if (is503UnavailableError(err)) {
+        const untriedFallback = [flash1, flash2].find(
+          (m): m is string =>
+            Boolean(m) &&
+            m !== activeModel &&
+            !triedModels.has(m) &&
+            !exhaustedDailyModels.has(m)
+        );
+
+        // Give the primary model 2 quick retries before initial fallback
+        if (
+          !usedFlashFallback &&
+          untriedFallback &&
+          retries5xx < Math.min(2, FREE_TIER_LIMITS.RETRY_5XX_BACKOFF_MS.length)
+        ) {
+          const delayMs = FREE_TIER_LIMITS.RETRY_5XX_BACKOFF_MS[retries5xx];
+          retries5xx++;
+          const waitSec = Math.ceil(delayMs / 1000);
+          console.warn(
+            `[${contextLabel}] 503 high demand on ${activeModel} (attempt ${retries5xx}): ${err instanceof Error ? err.message : err}. Retrying in ${waitSec}s.`
+          );
+          onProgress?.({
+            stage: "retrying_transient",
+            waitSec,
+            model: activeModel,
+            message: `Temporary AI server busy — retrying automatically in ${waitSec}s... (AI ဆာဗာ ခဏအလုပ်များနေပါသည် — ${toBurmeseDigits(waitSec)} စက္ကန့်အကြာ ပြန်ကြိုးစားပါမည်)`,
+          });
+          await new Promise((r) => setTimeout(r, delayMs));
+          continue;
+        }
+
+        // Switch immediately to any untried fallback model (FLASH_FALLBACK, or FLASH_FALLBACK_2)
+        if (untriedFallback) {
+          usedFlashFallback = true;
+          triedModels.add(untriedFallback);
+          console.warn(
+            `[${contextLabel}] 503 UNAVAILABLE / high demand persisted on ${activeModel}. Falling back to Flash model (${untriedFallback}).`
+          );
+          activeModel = untriedFallback;
+          retries429 = 0;
+          retries5xx = 0;
+          retries503 = 0;
+          onProgress?.({
+            stage: "model_fallback",
+            model: untriedFallback,
+            message: `Main model busy (503 high demand) — retrying automatically with Flash model (${untriedFallback})... (ပင်မ AI မော်ဒယ် အလုပ်များနေသဖြင့် Flash မော်ဒယ်ဖြင့် အလိုအလျောက် ပြန်ကြိုးစားနေပါသည်)`,
+          });
+          continue;
+        }
+
+        // Already on a fallback model (or no unused fallback left): use extended 503 backoff (~110s)
+        // and rotate across available non-daily-exhausted models (e.g. main -> flash -> main -> flash).
+        if (retries503 < FREE_TIER_LIMITS.RETRY_503_BACKOFF_MS.length) {
+          const delayMs = FREE_TIER_LIMITS.RETRY_503_BACKOFF_MS[retries503];
+          retries503++;
+          const waitSec = Math.ceil(delayMs / 1000);
+          const availablePool = candidateModels.filter(
+            (m) => !exhaustedDailyModels.has(m)
+          );
+          const nextModel =
+            availablePool.length > 1
+              ? availablePool[
+                  (Math.max(0, availablePool.indexOf(activeModel)) + 1) %
+                    availablePool.length
+                ]
+              : activeModel;
+
+          console.warn(
+            `[${contextLabel}] 503 high demand on ${activeModel} (extended retry ${retries503}/${FREE_TIER_LIMITS.RETRY_503_BACKOFF_MS.length}, next model: ${nextModel}). Waiting ${waitSec}s.`
+          );
+          activeModel = nextModel;
+          onProgress?.({
+            stage: "retrying_transient",
+            waitSec,
+            model: activeModel,
+            message: `Temporary AI server busy — retrying automatically in ${waitSec}s... (AI ဆာဗာ ခဏအလုပ်များနေပါသည် — ${toBurmeseDigits(waitSec)} စက္ကန့်အကြာ ပြန်ကြိုးစားပါမည်)`,
+          });
+          await new Promise((r) => setTimeout(r, delayMs));
+          continue;
+        }
+
+        throw lastError;
+      }
+
+      const untriedFallback = [flash1, flash2].find(
+        (m): m is string =>
+          Boolean(m) &&
+          m !== activeModel &&
+          !triedModels.has(m) &&
+          !exhaustedDailyModels.has(m)
       );
       const maxTransientRetries =
-        canFallbackToFlash &&
-        (is503UnavailableError(err) || isTimeoutOrAbortError(err))
+        untriedFallback && isTimeoutOrAbortError(err)
           ? Math.min(2, FREE_TIER_LIMITS.RETRY_5XX_BACKOFF_MS.length)
           : FREE_TIER_LIMITS.RETRY_5XX_BACKOFF_MS.length;
 
@@ -613,22 +714,21 @@ export async function callGeminiWithQuota<T>(
         continue;
       }
 
-      // If main model still fails with 503 UNAVAILABLE / high demand or timeout after retries, retry once with Flash fallback
-      if (
-        canFallbackToFlash &&
-        (is503UnavailableError(err) || isTimeoutOrAbortError(err))
-      ) {
+      // If main model still fails with timeout after retries, retry with Flash fallback
+      if (untriedFallback && isTimeoutOrAbortError(err)) {
         usedFlashFallback = true;
+        triedModels.add(untriedFallback);
         console.warn(
-          `[${contextLabel}] 503 UNAVAILABLE / high demand persisted on ${activeModel}. Falling back once to Flash model (${fallbackModel}).`
+          `[${contextLabel}] Request timeout persisted on ${activeModel}. Falling back to Flash model (${untriedFallback}).`
         );
-        activeModel = fallbackModel;
+        activeModel = untriedFallback;
         retries429 = 0;
         retries5xx = 0;
+        retries503 = 0;
         onProgress?.({
           stage: "model_fallback",
-          model: fallbackModel,
-          message: `Main model busy (503 high demand) — retrying automatically with Flash model (${fallbackModel})... (ပင်မ AI မော်ဒယ် အလုပ်များနေသဖြင့် Flash မော်ဒယ်ဖြင့် အလိုအလျောက် ပြန်ကြိုးစားနေပါသည်)`,
+          model: untriedFallback,
+          message: `Main model busy (timeout) — retrying automatically with Flash model (${untriedFallback})... (ပင်မ AI မော်ဒယ် အလုပ်များနေသဖြင့် Flash မော်ဒယ်ဖြင့် အလိုအလျောက် ပြန်ကြိုးစားနေပါသည်)`,
         });
         continue;
       }
@@ -850,6 +950,18 @@ export function formatFriendlyGeminiError(
         "Video is too long or file exceeds the processing limit. Try a shorter video clip or Recap mode with a smaller target duration.",
       errorMm:
         "ဗီဒီယိုသည် အချိန်အလွန်ရှည်နေပါသည် (သို့) ဖိုင်ဆိုဒ် ကန့်သတ်ချက်ထက် ကျော်လွန်နေပါသည်။ ပိုမိုတိုတောင်းသော ဗီဒီယိုအပိုင်းကို အသုံးပြုကြည့်ပါ။",
+      detail: raw,
+    };
+  }
+
+  if (is503UnavailableError(error)) {
+    return {
+      status: 503,
+      code: "AI_BUSY",
+      error:
+        "Google's AI servers are very busy right now (503 high demand). We retried for about 2 minutes. Please wait 1–2 minutes and press Retry.",
+      errorMm:
+        "Google AI ဆာဗာများ ယခု အလွန်အလုပ်များနေပါသည် (503)။ ၂ မိနစ်ခန့် အလိုအလျောက် ပြန်ကြိုးစားပြီးပါပြီ။ ၁-၂ မိနစ်စောင့်ပြီး Retry ကို ထပ်နှိပ်ပါ။",
       detail: raw,
     };
   }

@@ -15,6 +15,7 @@ export const GEMINI_MODELS = {
   // Bulk high-volume text tasks & automatic 503 high-demand Flash fallback
   BULK_FLASH_LITE: process.env.GEMINI_BULK_MODEL || "gemini-3.5-flash-lite",
   FLASH_FALLBACK: process.env.GEMINI_FLASH_FALLBACK_MODEL || "gemini-3.5-flash-lite",
+  FLASH_FALLBACK_2: process.env.GEMINI_FLASH_FALLBACK_2_MODEL || "",
 
   // Audio transcription, TTS, image, Veo & Live
   TRANSCRIBE: process.env.GEMINI_TRANSCRIBE_MODEL || "gemini-3.5-transcribe",
@@ -40,4 +41,7 @@ export const FREE_TIER_LIMITS = {
   VIDEO_TOKENS_PER_SEC_HIGH: 300,
   MAX_429_RETRIES: 4,
   RETRY_5XX_BACKOFF_MS: [2000, 5000, 10000, 20000] as readonly number[],
+  RETRY_503_BACKOFF_MS: [
+    3000, 6000, 10000, 15000, 20000, 25000, 30000,
+  ] as readonly number[],
 } as const;
