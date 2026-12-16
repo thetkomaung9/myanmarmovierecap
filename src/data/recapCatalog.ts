@@ -73,6 +73,28 @@ export interface MovieRecapProject {
   episodeNumber?: number;
   totalEpisodes?: number;
   episodeSummary?: string;
+  series?: MovieSeriesMeta;
+}
+
+export type MovieSeriesPartStatus = 'pending' | 'analyzing' | 'ready' | 'rendered';
+
+export interface MovieSeriesPart {
+  index: number;
+  startSec: number;
+  endSec: number;
+  status: MovieSeriesPartStatus;
+  projectId: string;
+  partSummary?: string;
+}
+
+export interface MovieSeriesMeta {
+  seriesId: string;
+  title: string;
+  partCount: number;
+  parts: MovieSeriesPart[];
+  lastOpenedPartIndex?: number;
+  geminiFileUri?: string;
+  geminiFileMimeType?: string;
 }
 
 export interface StorySeriesMeta {

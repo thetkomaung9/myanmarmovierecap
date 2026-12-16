@@ -17,7 +17,11 @@ import {
   Video,
   Volume2,
 } from 'lucide-react';
-import { MovieRecapProject, RecapCategory } from '../data/recapCatalog';
+import {
+  MovieRecapProject,
+  MovieSeriesPart,
+  RecapCategory,
+} from '../data/recapCatalog';
 import { VideoExportAndVeoModal } from './VideoExportAndVeoModal';
 import { JobInputTab, JobMode } from './NewRecapJobModal';
 import { StudioStatusDot } from './ui/StudioPrimitives';
@@ -39,6 +43,7 @@ interface CatalogDiscoveryViewProps {
   onSelectProjectForWorkbench: (projectId: string) => void;
   onUpdateProject: (updated: MovieRecapProject) => void;
   onDeleteProject: (projectId: string) => void;
+  onDeleteSeries?: (seriesId: string) => void;
   onOpenNewJobModal: (options?: {
     youtubeUrl?: string;
     inputTab?: JobInputTab;
@@ -81,6 +86,7 @@ export const CatalogDiscoveryView: React.FC<CatalogDiscoveryViewProps> = ({
   onSelectProjectForStudio,
   onUpdateProject,
   onDeleteProject,
+  onDeleteSeries,
   onOpenNewJobModal,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
@@ -106,9 +112,56 @@ export const CatalogDiscoveryView: React.FC<CatalogDiscoveryViewProps> = ({
   const [previewAudioUrl, setPreviewAudioUrl] = useState<string | null>(null);
   const [imageErrors, setImageErrors] = useState<Record<string, boolean>>({});
 
+  // Group multi-part movie series into one representative entry while leaving single projects and Story Studio episodes intact
+  const groupedEntries = useMemo(() => {
+    const groups = new Map<string, MovieRecapProject[]>();
+    const ordered: Array<{
+      project: MovieRecapProject;
+      seriesSiblings: MovieRecapProject[];
+    }> = [];
+    const seenSeries = new Set<string>();
+
+    for (const p of projects) {
+      if (p.series && p.series.parts.length > 1) {
+        const sid = p.series.seriesId;
+        if (!groups.has(sid)) groups.set(sid, []);
+        groups.get(sid)!.push(p);
+      }
+    }
+
+    for (const p of projects) {
+      if (p.series && p.series.parts.length > 1) {
+        const sid = p.series.seriesId;
+        if (seenSeries.has(sid)) continue;
+        seenSeries.add(sid);
+        const siblings = groups.get(sid) || [p];
+        const meta = p.series;
+        const targetIdx = meta.lastOpenedPartIndex || 1;
+        const targetPart = meta.parts.find((pt) => pt.index === targetIdx);
+        const representative =
+          siblings.find((s) => s.id === targetPart?.projectId) ||
+          siblings.find((s) => s.id === meta.parts[0]?.projectId) ||
+          siblings[0];
+        ordered.push({
+          project: representative,
+          seriesSiblings: siblings,
+        });
+      } else {
+        ordered.push({
+          project: p,
+          seriesSiblings: [p],
+        });
+      }
+    }
+    return ordered;
+  }, [projects]);
+
   const spotlightProject = useMemo(
-    () => projects.find((p) => p.id === spotlightId) || projects[0],
-    [projects, spotlightId]
+    () =>
+      projects.find((p) => p.id === spotlightId) ||
+      groupedEntries[0]?.project ||
+      projects[0],
+    [projects, groupedEntries, spotlightId]
   );
 
   const origins = useMemo(() => {
@@ -119,44 +172,70 @@ export const CatalogDiscoveryView: React.FC<CatalogDiscoveryViewProps> = ({
   const filteredProjects = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
 
-    const matched = projects
-      .map((project) => {
+    const matched = groupedEntries
+      .map(({ project, seriesSiblings }) => {
         if (selectedCategory !== 'All' && project.category !== selectedCategory) return null;
         if (selectedRatio !== 'All' && project.overlays.outputRatio !== selectedRatio) return null;
         if (selectedVoice !== 'All' && project.voicePersona !== selectedVoice) return null;
         if (selectedOrigin !== 'All' && project.originCountry !== selectedOrigin) return null;
 
         if (!q) {
-          return { project, matchedSegment: null as MovieRecapProject['units'][0] | null };
+          return {
+            project,
+            seriesSiblings,
+            matchedSegment: null as MovieRecapProject['units'][0] | null,
+            matchedSegmentProjectId: project.id,
+          };
         }
 
-        const inHeader =
-          project.englishTitle.toLowerCase().includes(q) ||
-          project.myanmarTitle.toLowerCase().includes(q) ||
-          project.category.toLowerCase().includes(q) ||
-          project.myanmarCategory.toLowerCase().includes(q) ||
-          project.loglineEn.toLowerCase().includes(q) ||
-          project.loglineMm.toLowerCase().includes(q) ||
-          project.subgenres.some((s) => s.toLowerCase().includes(q)) ||
-          project.storyContext.characters.some((c) => c.toLowerCase().includes(q)) ||
-          project.storyContext.terms.some((t) => t.toLowerCase().includes(q));
+        let matchedUnit: MovieRecapProject['units'][0] | null = null;
+        let matchedUnitProjId = project.id;
+        const inSeriesMeta =
+          project.series?.title.toLowerCase().includes(q) || false;
+        const inAnyHeader =
+          inSeriesMeta ||
+          seriesSiblings.some(
+            (sib) =>
+              sib.englishTitle.toLowerCase().includes(q) ||
+              sib.myanmarTitle.toLowerCase().includes(q) ||
+              sib.category.toLowerCase().includes(q) ||
+              sib.myanmarCategory.toLowerCase().includes(q) ||
+              sib.loglineEn.toLowerCase().includes(q) ||
+              sib.loglineMm.toLowerCase().includes(q) ||
+              sib.subgenres.some((s) => s.toLowerCase().includes(q)) ||
+              sib.storyContext.characters.some((c) => c.toLowerCase().includes(q)) ||
+              sib.storyContext.terms.some((t) => t.toLowerCase().includes(q))
+          );
 
-        const matchedSegment =
-          project.units.find(
+        for (const sib of seriesSiblings) {
+          const found = sib.units.find(
             (u) =>
               u.source_text.toLowerCase().includes(q) ||
               u.translation.toLowerCase().includes(q)
-          ) || null;
+          );
+          if (found) {
+            matchedUnit = found;
+            matchedUnitProjId = sib.id;
+            break;
+          }
+        }
 
-        if (!inHeader && !matchedSegment) return null;
-        return { project, matchedSegment };
+        if (!inAnyHeader && !matchedUnit) return null;
+        return {
+          project,
+          seriesSiblings,
+          matchedSegment: matchedUnit,
+          matchedSegmentProjectId: matchedUnitProjId,
+        };
       })
       .filter(
         (
           item
         ): item is {
           project: MovieRecapProject;
+          seriesSiblings: MovieRecapProject[];
           matchedSegment: MovieRecapProject['units'][0] | null;
+          matchedSegmentProjectId: string;
         } => item !== null
       );
 
@@ -170,7 +249,7 @@ export const CatalogDiscoveryView: React.FC<CatalogDiscoveryViewProps> = ({
 
     return matched;
   }, [
-    projects,
+    groupedEntries,
     searchQuery,
     selectedCategory,
     selectedRatio,
@@ -178,6 +257,33 @@ export const CatalogDiscoveryView: React.FC<CatalogDiscoveryViewProps> = ({
     selectedOrigin,
     sortBy,
   ]);
+
+  const getSeriesOpenTargetId = (proj: MovieRecapProject): string => {
+    if (!proj.series || proj.series.parts.length <= 1) return proj.id;
+    const targetIdx = proj.series.lastOpenedPartIndex || 1;
+    const part = proj.series.parts.find((p) => p.index === targetIdx);
+    return part?.projectId || proj.series.parts[0]?.projectId || proj.id;
+  };
+
+  const renderPartDotsRow = (parts: MovieSeriesPart[]) => (
+    <div className="flex flex-wrap items-center gap-1" title="Series part status">
+      {parts.map((pt) => {
+        const dotColor =
+          pt.status === 'rendered' || pt.status === 'ready'
+            ? 'bg-[#3FB37F]'
+            : pt.status === 'analyzing'
+            ? 'bg-[#E8833A]'
+            : 'bg-[#6B7079]';
+        return (
+          <span
+            key={pt.projectId}
+            title={`Part ${pt.index} · ${formatShortTime(pt.startSec)}–${formatShortTime(pt.endSec)} (${pt.status})`}
+            className={`w-2 h-2 rounded-full ${dotColor}`}
+          />
+        );
+      })}
+    </div>
+  );
 
   const currentSpotlightUnit =
     spotlightProject?.units[spotlightSegIndex] || spotlightProject?.units[0];
@@ -374,10 +480,21 @@ export const CatalogDiscoveryView: React.FC<CatalogDiscoveryViewProps> = ({
                 <div className="flex-1 min-w-0 flex flex-col justify-between gap-4">
                   <div className="space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <StudioStatusDot
-                        tone={getProjectStatus(spotlightProject).tone}
-                        label={getProjectStatus(spotlightProject).label}
-                      />
+                      <div className="flex items-center gap-2">
+                        <StudioStatusDot
+                          tone={getProjectStatus(spotlightProject).tone}
+                          label={getProjectStatus(spotlightProject).label}
+                        />
+                        {spotlightProject.series &&
+                          spotlightProject.series.parts.length > 1 && (
+                            <>
+                              <span className="studio-badge font-mono-tabular text-[#E8833A]">
+                                {spotlightProject.series.partCount} parts
+                              </span>
+                              {renderPartDotsRow(spotlightProject.series.parts)}
+                            </>
+                          )}
+                      </div>
                       <span className="studio-badge font-mono-tabular">
                         {spotlightProject.units.length} clips
                       </span>
@@ -385,7 +502,9 @@ export const CatalogDiscoveryView: React.FC<CatalogDiscoveryViewProps> = ({
 
                     <div className="space-y-0.5">
                       <h2 className="text-[20px] sm:text-[22px] font-semibold text-[#E8E9EB] tracking-tight leading-snug">
-                        {spotlightProject.englishTitle}
+                        {spotlightProject.series && spotlightProject.series.parts.length > 1
+                          ? spotlightProject.series.title
+                          : spotlightProject.englishTitle}
                       </h2>
                       <p className="text-[13px] text-[#9A9EA6] font-myanmar">
                         {spotlightProject.myanmarTitle}
@@ -419,7 +538,9 @@ export const CatalogDiscoveryView: React.FC<CatalogDiscoveryViewProps> = ({
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => onSelectProjectForStudio(spotlightProject.id)}
+                        onClick={() =>
+                          onSelectProjectForStudio(getSeriesOpenTargetId(spotlightProject))
+                        }
                         className="studio-btn-primary px-3.5 py-2 flex items-center gap-1.5 cursor-pointer"
                       >
                         <SlidersHorizontal className="w-4 h-4 shrink-0" strokeWidth={1.75} />
@@ -606,7 +727,7 @@ export const CatalogDiscoveryView: React.FC<CatalogDiscoveryViewProps> = ({
                   · ပရောဂျက်စာကြည့်တိုက်
                 </span>
                 <span className="text-[12px] font-mono-tabular text-[#6B7079]">
-                  {filteredProjects.length}/{projects.length}
+                  {filteredProjects.length}/{groupedEntries.length}
                   {userProjectCount > 0 ? ` (${userProjectCount} saved)` : ''}
                 </span>
               </div>
@@ -755,137 +876,180 @@ export const CatalogDiscoveryView: React.FC<CatalogDiscoveryViewProps> = ({
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-                {filteredProjects.map(({ project, matchedSegment }) => {
-                  const isSpotlight = project.id === spotlightProject?.id;
-                  const status = getProjectStatus(project);
-                  return (
-                    <article
-                      key={project.id}
-                      className={`rounded-[8px] border bg-[#17181B] overflow-hidden flex flex-col justify-between transition-colors ${
-                        isSpotlight
-                          ? 'border-[#E8833A]'
-                          : 'border-[#2C2F34] hover:border-[#6B7079]'
-                      }`}
-                    >
-                      <div>
-                        <div
-                          onClick={() => {
-                            setSpotlightId(project.id);
-                            setSpotlightSegIndex(0);
-                          }}
-                          className="relative aspect-video bg-[#0F1012] overflow-hidden cursor-pointer"
-                        >
-                          {!imageErrors[project.id] ? (
-                            <img
-                              src={project.thumbnailUrl}
-                              alt={project.englishTitle}
-                              referrerPolicy="no-referrer"
-                              onError={() =>
-                                setImageErrors((prev) => ({
-                                  ...prev,
-                                  [project.id]: true,
-                                }))
-                              }
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center bg-[#1F2125]">
-                              <Film className="w-6 h-6 text-[#6B7079]" strokeWidth={1.75} />
-                            </div>
-                          )}
+                {filteredProjects.map(
+                  ({ project, seriesSiblings, matchedSegment, matchedSegmentProjectId }) => {
+                    const seriesMeta =
+                      project.series && project.series.parts.length > 1
+                        ? project.series
+                        : undefined;
+                    const isSpotlight = seriesMeta
+                      ? spotlightProject?.series?.seriesId === seriesMeta.seriesId
+                      : project.id === spotlightProject?.id;
+                    const status = getProjectStatus(project);
+                    const openTargetId = getSeriesOpenTargetId(project);
+                    const displayTitle = seriesMeta
+                      ? seriesMeta.title
+                      : project.englishTitle;
 
-                          {/* Bottom-right duration timecode */}
-                          <div className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded-[4px] bg-[#0F1012]/90 border border-[#2C2F34] text-[11px] font-mono-tabular text-[#E8E9EB]">
-                            {formatShortTime(project.recapDurationMinutes * 60)}
-                          </div>
-                        </div>
-
-                        <div className="p-3 space-y-2">
-                          <div className="flex items-center justify-between gap-2">
-                            <StudioStatusDot tone={status.tone} label={status.label} />
-                            <span className="text-[11px] font-mono-tabular text-[#6B7079]">
-                              {project.overlays.outputRatio}
-                            </span>
-                          </div>
-
-                          <div className="space-y-0.5">
-                            <h3 className="text-[14px] font-semibold text-[#E8E9EB] truncate">
-                              {project.englishTitle}
-                            </h3>
-                            <p className="text-[12px] text-[#9A9EA6] font-myanmar truncate">
-                              {project.myanmarTitle}
-                            </p>
-                          </div>
-
-                          <div className="text-[11px] text-[#6B7079] truncate">
-                            {project.category} ·{' '}
-                            <span className="font-mono-tabular">{project.releaseYear}</span> ·{' '}
-                            {project.voicePersona === 'my-MM-ThihaNeural' ? 'Thiha' : 'Nilar'}
-                          </div>
-
-                          {matchedSegment && (
-                            <div className="pt-2 border-t border-[#2C2F34] space-y-1">
-                              <div className="text-[11px] text-[#E8833A] font-mono-tabular">
-                                ID {String(matchedSegment.id).padStart(5, '0')} @{' '}
-                                {formatShortTime(matchedSegment.video_start)}
-                              </div>
-                              <p className="text-[12px] text-[#E8E9EB] font-myanmar line-clamp-2">
-                                {matchedSegment.translation}
-                              </p>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  onSelectProjectForStudio(project.id, matchedSegment.id)
-                                }
-                                className="text-[11px] text-[#E8833A] hover:underline font-medium cursor-pointer"
-                              >
-                                Jump to timestamp →
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="px-3 py-2 border-t border-[#2C2F34] flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
+                    return (
+                      <article
+                        key={seriesMeta ? seriesMeta.seriesId : project.id}
+                        className={`rounded-[8px] border bg-[#17181B] overflow-hidden flex flex-col justify-between transition-colors ${
+                          isSpotlight
+                            ? 'border-[#E8833A]'
+                            : 'border-[#2C2F34] hover:border-[#6B7079]'
+                        }`}
+                      >
+                        <div>
+                          <div
                             onClick={() => {
-                              setSpotlightId(project.id);
+                              setSpotlightId(openTargetId);
                               setSpotlightSegIndex(0);
-                              window.scrollTo({ top: 0, behavior: 'smooth' });
                             }}
-                            className="studio-btn-ghost px-2 py-1 text-[12px] flex items-center gap-1 cursor-pointer"
+                            className="relative aspect-video bg-[#0F1012] overflow-hidden cursor-pointer"
                           >
-                            <Play className="w-3.5 h-3.5" strokeWidth={1.75} />
-                            <span>{isSpotlight ? 'Featured' : 'Preview'}</span>
-                          </button>
+                            {!imageErrors[project.id] ? (
+                              <img
+                                src={project.thumbnailUrl}
+                                alt={displayTitle}
+                                referrerPolicy="no-referrer"
+                                onError={() =>
+                                  setImageErrors((prev) => ({
+                                    ...prev,
+                                    [project.id]: true,
+                                  }))
+                                }
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center bg-[#1F2125]">
+                                <Film className="w-6 h-6 text-[#6B7079]" strokeWidth={1.75} />
+                              </div>
+                            )}
 
-                          {!project.isDemo && (
+                            {seriesMeta && (
+                              <div className="absolute top-2 left-2 px-1.5 py-0.5 rounded-[4px] bg-[#0F1012]/90 border border-[#2C2F34] text-[11px] font-mono-tabular text-[#E8833A]">
+                                {seriesMeta.partCount} parts
+                              </div>
+                            )}
+
+                            {/* Bottom-right duration timecode */}
+                            <div className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded-[4px] bg-[#0F1012]/90 border border-[#2C2F34] text-[11px] font-mono-tabular text-[#E8E9EB]">
+                              {seriesMeta
+                                ? formatShortTime(project.sourceDurationMinutes * 60)
+                                : formatShortTime(project.recapDurationMinutes * 60)}
+                            </div>
+                          </div>
+
+                          <div className="p-3 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <StudioStatusDot tone={status.tone} label={status.label} />
+                                {seriesMeta && renderPartDotsRow(seriesMeta.parts)}
+                              </div>
+                              <span className="text-[11px] font-mono-tabular text-[#6B7079] shrink-0">
+                                {project.overlays.outputRatio}
+                              </span>
+                            </div>
+
+                            <div className="space-y-0.5">
+                              <h3 className="text-[14px] font-semibold text-[#E8E9EB] truncate">
+                                {displayTitle}
+                              </h3>
+                              <p className="text-[12px] text-[#9A9EA6] font-myanmar truncate">
+                                {project.myanmarTitle}
+                              </p>
+                            </div>
+
+                            <div className="text-[11px] text-[#6B7079] truncate">
+                              {project.category} ·{' '}
+                              <span className="font-mono-tabular">{project.releaseYear}</span> ·{' '}
+                              {project.voicePersona === 'my-MM-ThihaNeural' ? 'Thiha' : 'Nilar'}
+                            </div>
+
+                            {matchedSegment && (
+                              <div className="pt-2 border-t border-[#2C2F34] space-y-1">
+                                <div className="text-[11px] text-[#E8833A] font-mono-tabular">
+                                  ID {String(matchedSegment.id).padStart(5, '0')} @{' '}
+                                  {formatShortTime(matchedSegment.video_start)}
+                                </div>
+                                <p className="text-[12px] text-[#E8E9EB] font-myanmar line-clamp-2">
+                                  {matchedSegment.translation}
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onSelectProjectForStudio(
+                                      matchedSegmentProjectId,
+                                      matchedSegment.id
+                                    )
+                                  }
+                                  className="text-[11px] text-[#E8833A] hover:underline font-medium cursor-pointer"
+                                >
+                                  Jump to timestamp →
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="px-3 py-2 border-t border-[#2C2F34] flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
                             <button
                               type="button"
-                              onClick={() => onDeleteProject(project.id)}
-                              title="Delete saved project"
-                              aria-label={`Delete ${project.englishTitle}`}
-                              className="p-1 rounded-[4px] text-[#6B7079] hover:text-[#E5534B] hover:bg-[#26292D] transition-colors cursor-pointer"
+                              onClick={() => {
+                                setSpotlightId(openTargetId);
+                                setSpotlightSegIndex(0);
+                                window.scrollTo({ top: 0, behavior: 'smooth' });
+                              }}
+                              className="studio-btn-ghost px-2 py-1 text-[12px] flex items-center gap-1 cursor-pointer"
                             >
-                              <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                              <Play className="w-3.5 h-3.5" strokeWidth={1.75} />
+                              <span>{isSpotlight ? 'Featured' : 'Preview'}</span>
                             </button>
-                          )}
-                        </div>
 
-                        <button
-                          type="button"
-                          onClick={() => onSelectProjectForStudio(project.id)}
-                          className="studio-btn-secondary px-2.5 py-1 text-[12px] flex items-center gap-1 cursor-pointer"
-                        >
-                          <span>Open</span>
-                          <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={1.75} />
-                        </button>
-                      </div>
-                    </article>
-                  );
-                })}
+                            {!project.isDemo && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (seriesMeta) {
+                                    if (onDeleteSeries) {
+                                      onDeleteSeries(seriesMeta.seriesId);
+                                    } else {
+                                      for (const sib of seriesSiblings) {
+                                        onDeleteProject(sib.id);
+                                      }
+                                    }
+                                  } else {
+                                    onDeleteProject(project.id);
+                                  }
+                                }}
+                                title={
+                                  seriesMeta
+                                    ? `Delete all ${seriesMeta.partCount} parts`
+                                    : 'Delete saved project'
+                                }
+                                aria-label={`Delete ${displayTitle}`}
+                                className="p-1 rounded-[4px] text-[#6B7079] hover:text-[#E5534B] hover:bg-[#26292D] transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                              </button>
+                            )}
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => onSelectProjectForStudio(openTargetId)}
+                            className="studio-btn-secondary px-2.5 py-1 text-[12px] flex items-center gap-1 cursor-pointer"
+                          >
+                            <span>Open</span>
+                            <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={1.75} />
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  }
+                )}
               </div>
             )}
           </section>

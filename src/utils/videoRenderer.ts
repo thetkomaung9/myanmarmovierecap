@@ -15,6 +15,7 @@ import {
   getOutputCanvasSize,
   mmNumber,
   recalculateSmartSyncUnits,
+  sanitizeFileSlug,
   selectRecapUnitsForTargetDuration,
   wrapMyanmarTextMaxTwoLines,
 } from './smartSyncEngine';
@@ -1293,6 +1294,9 @@ export async function renderProjectToMp4(
     );
   }
 
+  const activeMoviePart = project.series?.parts.find(
+    (p) => p.projectId === project.id
+  );
   const fileName =
     project.seriesId && project.episodeNumber
       ? buildEpisodeMp4FileName({
@@ -1300,6 +1304,8 @@ export async function renderProjectToMp4(
           episodeNumber: project.episodeNumber,
           episodeTitle: project.englishTitle || project.myanmarTitle,
         })
+      : project.series && activeMoviePart
+      ? `${sanitizeFileSlug(project.series.title || project.englishTitle, 'Recap')}_Part${String(activeMoviePart.index).padStart(2, '0')}_${exportResolution}_${ratio.replace(':', 'x')}.mp4`
       : `${project.id}_${exportResolution}_${ratio.replace(':', 'x')}_recap.mp4`;
 
   const srtText = buildSrtContent(workingUnits, 'mm_only');

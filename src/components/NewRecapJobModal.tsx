@@ -22,8 +22,15 @@ import {
 import {
   INITIAL_RECAP_CATALOG,
   MovieRecapProject,
+  MovieSeriesMeta,
+  MovieSeriesPart,
   RecapCategory,
 } from '../data/recapCatalog';
+import {
+  computeEqualPartRanges,
+  formatDefaultPartEpisodeLabel,
+  snapPartBoundary,
+} from '../utils/movieSeriesHelpers';
 import {
   AtomicSyncUnit,
   EdgeVoiceId,
@@ -67,6 +74,11 @@ interface NewRecapJobModalProps {
   onClose: () => void;
   onCreateProject: (
     project: MovieRecapProject,
+    attachedVideoFile?: File,
+    options?: { autoStartRenderMp4?: boolean }
+  ) => void;
+  onCreateSeriesProjects?: (
+    projects: MovieRecapProject[],
     attachedVideoFile?: File,
     options?: { autoStartRenderMp4?: boolean }
   ) => void;
@@ -416,11 +428,20 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
   initialJobMode,
   onClose,
   onCreateProject,
+  onCreateSeriesProjects,
 }) => {
   const [inputTab, setInputTab] = useState<JobInputTab>('link');
   const [jobMode, setJobMode] = useState<JobMode>('recap');
   const [targetMinutes, setTargetMinutes] = useState<number>(5);
   const [translateWithDubbing, setTranslateWithDubbing] = useState<boolean>(true);
+  const [splitChoice, setSplitChoice] = useState<
+    'off' | 2 | 3 | 4 | 5 | 6 | 'custom'
+  >('off');
+  const [customPartCount, setCustomPartCount] = useState<number>(4);
+  const [probedSourceDurationSec, setProbedSourceDurationSec] = useState<number | null>(
+    null
+  );
+  const [isProbingDuration, setIsProbingDuration] = useState<boolean>(false);
 
   const [youtubeUrl, setYoutubeUrl] = useState<string>('');
   const [uploadedVideoFile, setUploadedVideoFile] = useState<File | null>(null);
@@ -486,9 +507,64 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
     }
   }, [isOpen, initialYoutubeUrl, initialInputTab, initialJobMode]);
 
+  const parsedYoutubeId = extractClientYoutubeId(youtubeUrl);
+
+  // Probe YouTube duration automatically when a valid link is pasted
+  useEffect(() => {
+    if (!isOpen || inputTab !== 'link' || !parsedYoutubeId) {
+      if (inputTab === 'link') {
+        setProbedSourceDurationSec(null);
+        setIsProbingDuration(false);
+      }
+      return;
+    }
+
+    let cancelled = false;
+    setIsProbingDuration(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/recap/youtube-meta?youtubeUrl=${encodeURIComponent(youtubeUrl.trim())}`
+        );
+        if (!res.ok) {
+          if (!cancelled) setProbedSourceDurationSec(null);
+          return;
+        }
+        const data = (await res.json()) as { durationSec?: number | null };
+        if (!cancelled) {
+          setProbedSourceDurationSec(
+            data.durationSec && data.durationSec > 0 ? Math.round(data.durationSec) : null
+          );
+        }
+      } catch {
+        if (!cancelled) setProbedSourceDurationSec(null);
+      } finally {
+        if (!cancelled) setIsProbingDuration(false);
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [isOpen, inputTab, parsedYoutubeId, youtubeUrl]);
+
   if (!isOpen) return null;
 
-  const parsedYoutubeId = extractClientYoutubeId(youtubeUrl);
+  const isSplitSupported =
+    jobMode === 'recap' && (inputTab === 'link' || inputTab === 'upload');
+  const effectiveSplitCount = isSplitSupported
+    ? splitChoice === 'off'
+      ? 1
+      : splitChoice === 'custom'
+      ? Math.max(1, Math.min(12, Math.round(Number(customPartCount) || 1)))
+      : splitChoice
+    : 1;
+  const previewPartRanges =
+    effectiveSplitCount > 1 && probedSourceDurationSec && probedSourceDurationSec > 0
+      ? computeEqualPartRanges(probedSourceDurationSec, effectiveSplitCount)
+      : [];
+
   const shouldRunTts =
     inputTab === 'script' || jobMode === 'recap' || translateWithDubbing;
 
@@ -681,8 +757,12 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
     if (!englishTitle.trim()) {
       setEnglishTitle(file.name.replace(/\.[^.]+$/, ''));
     }
-    const thumb = await captureVideoThumbnail(file);
+    const [thumb, probedDur] = await Promise.all([
+      captureVideoThumbnail(file),
+      probeLocalVideoDurationSec(file),
+    ]);
     setUploadedVideoThumb(thumb);
+    setProbedSourceDurationSec(probedDur);
   };
 
   const handleAudioFileTranscribe = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -751,6 +831,21 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
       effectiveJobMode === 'script' ||
       effectiveJobMode === 'recap' ||
       translateWithDubbing;
+
+    const activePartCount = overrideOptions?.forceFiveMinRecapAndAutoMp4
+      ? 1
+      : effectiveSplitCount;
+    const estTotalSecForSplit =
+      probedSourceDurationSec && probedSourceDurationSec > 0
+        ? probedSourceDurationSec
+        : activePartCount * Math.max(requestedMinutes * 60, 600);
+    const part1InitialRange =
+      activePartCount > 1
+        ? (() => {
+            const first = computeEqualPartRanges(estTotalSecForSplit, activePartCount)[0];
+            return { startSec: first.startSec, endSec: first.endSec };
+          })()
+        : null;
 
     if (overrideOptions?.forceFiveMinRecapAndAutoMp4) {
       setJobMode('recap');
@@ -958,6 +1053,11 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
       let resolvedLoglineEn = '';
       let resolvedLoglineMm = '';
       let workingUnits: AtomicSyncUnit[] = [];
+      let rawAnalysisSegments: Array<{ id?: number; start?: number; end?: number; text?: string }> =
+        [];
+      let part1SummaryFromAnalysis = '';
+      let geminiFileUri: string | undefined;
+      let geminiFileMimeType: string | undefined;
       let attachedFileForStudio: File | undefined = undefined;
       let effectiveTargetMinutes = requestedMinutes;
 
@@ -1336,6 +1436,7 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
           thumbnailUrl?: string;
           loglineEn?: string;
           loglineMm?: string;
+          partSummary?: string;
           segments?: Array<{ id?: number; start?: number; end?: number; text?: string }>;
         }>(
           '/api/recap/analyze-youtube',
@@ -1346,6 +1447,13 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
               youtubeUrl: youtubeUrl.trim(),
               mode: effectiveJobMode,
               targetMinutes: requestedMinutes,
+              ...(part1InitialRange
+                ? {
+                    partRange: part1InitialRange,
+                    partIndex: 1,
+                    partCount: activePartCount,
+                  }
+                : {}),
             }),
           },
           (msg) => {
@@ -1381,13 +1489,15 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
         resolvedThumbnail = data.thumbnailUrl || INITIAL_RECAP_CATALOG[0].thumbnailUrl;
         resolvedLoglineEn = data.loglineEn || '';
         resolvedLoglineMm = data.loglineMm || '';
+        part1SummaryFromAnalysis = data.partSummary || '';
+        rawAnalysisSegments = data.segments || [];
 
         // Auto-fill form inputs so user immediately sees detected titles
         if (!englishTitle.trim()) setEnglishTitle(resolvedTitleEn);
         if (!myanmarTitle.trim()) setMyanmarTitle(resolvedTitleMm);
 
         workingUnits = buildUnitsFromSegments(
-          data.segments || [],
+          rawAnalysisSegments,
           5,
           effectiveJobMode === 'recap' ? 1.1 : 1.25,
           1.35,
@@ -1395,7 +1505,11 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
         );
       } else if (inputTab === 'upload' && uploadedVideoFile) {
         attachedFileForStudio = uploadedVideoFile;
-        const probedDur = await probeLocalVideoDurationSec(uploadedVideoFile);
+        const probedDur =
+          probedSourceDurationSec || (await probeLocalVideoDurationSec(uploadedVideoFile));
+        if (probedDur && !probedSourceDurationSec) {
+          setProbedSourceDurationSec(probedDur);
+        }
         setProgressDetail(
           `Uploading ${(uploadedVideoFile.size / 1048576).toFixed(1)} MB video to Gemini Files API...`
         );
@@ -1417,6 +1531,11 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
           'x-target-minutes': String(requestedMinutes),
         };
         if (probedDur) uploadHeaders['x-duration-sec'] = String(probedDur);
+        if (part1InitialRange) {
+          uploadHeaders['x-part-range'] = JSON.stringify(part1InitialRange);
+          uploadHeaders['x-part-index'] = '1';
+          uploadHeaders['x-part-count'] = String(activePartCount);
+        }
 
         const data = await fetchWithProgress<{
           englishTitle?: string;
@@ -1429,6 +1548,9 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
           effectiveTargetMinutes?: number;
           loglineEn?: string;
           loglineMm?: string;
+          partSummary?: string;
+          geminiFileUri?: string;
+          geminiFileMimeType?: string;
           segments?: Array<{ id?: number; start?: number; end?: number; text?: string }>;
         }>(
           '/api/recap/upload-video',
@@ -1473,12 +1595,16 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
         resolvedThumbnail = uploadedVideoThumb || INITIAL_RECAP_CATALOG[0].thumbnailUrl;
         resolvedLoglineEn = data.loglineEn || '';
         resolvedLoglineMm = data.loglineMm || '';
+        part1SummaryFromAnalysis = data.partSummary || '';
+        geminiFileUri = data.geminiFileUri;
+        geminiFileMimeType = data.geminiFileMimeType;
+        rawAnalysisSegments = data.segments || [];
 
         if (!englishTitle.trim()) setEnglishTitle(resolvedTitleEn);
         if (!myanmarTitle.trim()) setMyanmarTitle(resolvedTitleMm);
 
         workingUnits = buildUnitsFromSegments(
-          data.segments || [],
+          rawAnalysisSegments,
           5,
           effectiveJobMode === 'recap' ? 1.1 : 1.25,
           1.35,
@@ -1721,6 +1847,139 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
 
       const hasServerVideo = Boolean(downloadOutcome?.videoUrl);
 
+      if (activePartCount > 1) {
+        const actualTotalSec =
+          probedSourceDurationSec && probedSourceDurationSec > 0
+            ? probedSourceDurationSec
+            : Math.max(activePartCount * 60, Math.round(resolvedSourceMinutes * 60));
+        const equalRanges = computeEqualPartRanges(actualTotalSec, activePartCount);
+        const seriesId = `series-${Date.now()}`;
+
+        const initialParts: MovieSeriesPart[] = equalRanges.map((r) => ({
+          index: r.index,
+          startSec: r.startSec,
+          endSec: r.endSec,
+          status: r.index === 1 ? 'ready' : 'pending',
+          projectId: `${seriesId}-part-${r.index}`,
+          ...(r.index === 1
+            ? {
+                partSummary:
+                  part1SummaryFromAnalysis ||
+                  resolvedLoglineEn ||
+                  syncedUnits[syncedUnits.length - 1]?.source_text ||
+                  '',
+              }
+            : {}),
+        }));
+
+        const snappedParts = snapPartBoundary(
+          initialParts,
+          1,
+          rawAnalysisSegments
+        );
+
+        const seriesMeta: MovieSeriesMeta = {
+          seriesId,
+          title: resolvedTitleEn,
+          partCount: activePartCount,
+          parts: snappedParts,
+          lastOpenedPartIndex: 1,
+          ...(geminiFileUri ? { geminiFileUri } : {}),
+          ...(geminiFileMimeType ? { geminiFileMimeType } : {}),
+        };
+
+        const emptyMemory: StoryContextMemory = {
+          characters: finalMemory.characters,
+          relationships: finalMemory.relationships,
+          places: finalMemory.places,
+          terms: finalMemory.terms,
+          plot_state: [],
+          name_consistency: finalMemory.name_consistency,
+          unresolved: finalMemory.unresolved,
+        };
+
+        const partProjects: MovieRecapProject[] = snappedParts.map((part) => {
+          const isPartOne = part.index === 1;
+          const rangeLabel = `${formatShortTime(part.startSec)}–${formatShortTime(part.endSec)}`;
+          return {
+            id: part.projectId,
+            isDemo: false,
+            jobMode: effectiveJobMode,
+            targetRecapMinutes: effectiveTargetMinutes,
+            autoDubbing: runTtsPass,
+            sourceType: inputTab === 'link' ? 'youtube' : 'upload',
+            sourceYoutubeUrl: inputTab === 'link' ? youtubeUrl.trim() : undefined,
+            hasUploadedVideo: Boolean(attachedFileForStudio) || hasServerVideo,
+            sourceDownloadJobId: downloadOutcome?.jobId,
+            sourceVideoUrl: downloadOutcome?.videoUrl,
+            sourceDownloadError: downloadOutcome?.error,
+            sourceDownloadErrorMm: downloadOutcome?.errorMm,
+            sourceDownloadErrorDetail: downloadOutcome?.detail,
+            englishTitle: `${resolvedTitleEn} — Part ${part.index}`,
+            myanmarTitle: `${resolvedTitleMm} (${formatDefaultPartEpisodeLabel(
+              part.index,
+              activePartCount
+            )})`,
+            category: resolvedCategory,
+            myanmarCategory: resolvedMmCategory,
+            subgenres: [
+              `Part ${part.index}/${activePartCount} (${rangeLabel})`,
+              inputTab === 'link' ? 'YouTube Source' : 'Uploaded Video',
+            ],
+            releaseYear: new Date().getFullYear(),
+            director: resolvedDirector,
+            originCountry: resolvedOrigin,
+            sourceDurationMinutes: resolvedSourceMinutes,
+            recapDurationMinutes: isPartOne ? totalRecapMinutes : 0,
+            episodeCount: activePartCount,
+            voicePersona,
+            ttsEngine,
+            edgeRatePercent: 5,
+            maxVideoSpeed: 1.1,
+            maxVideoSlow: 1.35,
+            syncStatus: 'Smart Sync Verified',
+            syncAccuracyPercent: isPartOne ? 99.8 : 100,
+            thumbnailUrl: resolvedThumbnail,
+            loglineEn: isPartOne
+              ? resolvedLoglineEn || syncedUnits[0]?.source_text || resolvedTitleEn
+              : `Part ${part.index} (${rangeLabel}) — ready to generate.`,
+            loglineMm: isPartOne
+              ? resolvedLoglineMm || syncedUnits[0]?.translation || resolvedTitleMm
+              : `အပိုင်း (${part.index}) (${rangeLabel}) — ဖန်တီးရန် အသင့်ရှိပါသည်။`,
+            storyContext: isPartOne ? finalMemory : emptyMemory,
+            overlays: {
+              ...INITIAL_RECAP_CATALOG[0].overlays,
+              outputRatio,
+              currentEpisodeIndex: part.index,
+              titleText: resolvedTitleMm,
+              extraText: formatDefaultPartEpisodeLabel(part.index, activePartCount),
+            },
+            units: isPartOne ? syncedUnits : [],
+            series: seriesMeta,
+          };
+        });
+
+        setStepState('ready', 'done');
+        setProgressDetail(
+          `Part 1/${activePartCount} ready! Opening Production Studio...`
+        );
+
+        if (onCreateSeriesProjects) {
+          onCreateSeriesProjects(partProjects, attachedFileForStudio, {
+            autoStartRenderMp4: false,
+          });
+        } else {
+          onCreateProject(partProjects[0], attachedFileForStudio, {
+            autoStartRenderMp4: false,
+          });
+        }
+        window.setTimeout(() => {
+          setIsRunning(false);
+          onClose();
+        }, 350);
+        return;
+      }
+
       const newProject: MovieRecapProject = {
         id: `job-${Date.now()}`,
         isDemo: false,
@@ -1889,33 +2148,117 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                 သင်ကိုယ်တိုင်ရေးသားထားသော မြန်မာ (သို့) အင်္ဂလိပ် ဇာတ်လမ်းစာသားကို တိုက်ရိုက်အသံသွင်းပြီး ဗီဒီယို (သို့) ပုံများနှင့် ပေါင်းစပ်၍ MP4 ထုတ်နိုင်ပါသည်။
               </div>
             ) : jobMode === 'recap' ? (
-              <div className="pt-2 border-t border-[#2C2F34] space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-[#9A9EA6] font-myanmar">
-                    Target length (အကျဉ်းချုပ် ကြာချိန်):{' '}
-                    <span className="text-[#E8833A] font-semibold font-mono-tabular">
-                      {targetMinutes} min
+              <div className="pt-2 border-t border-[#2C2F34] space-y-3">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-[#9A9EA6] font-myanmar">
+                      {effectiveSplitCount > 1
+                        ? 'Minutes per part (တစ်ပိုင်းကြာချိန်):'
+                        : 'Target length (အကျဉ်းချုပ် ကြာချိန်):'}{' '}
+                      <span className="text-[#E8833A] font-semibold font-mono-tabular">
+                        {targetMinutes} min
+                      </span>
                     </span>
-                  </span>
-                  <span className="text-[11px] text-[#6B7079]">
-                    Key scenes selected automatically
-                  </span>
+                    <span className="text-[11px] text-[#6B7079]">
+                      {effectiveSplitCount > 1
+                        ? `Total ~${effectiveSplitCount * targetMinutes} min across ${effectiveSplitCount} parts`
+                        : 'Key scenes selected automatically'}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={1}
+                    max={20}
+                    step={1}
+                    disabled={isRunning}
+                    value={targetMinutes}
+                    onChange={(e) => setTargetMinutes(Number(e.target.value))}
+                    className="w-full accent-[#E8833A]"
+                  />
+                  <div className="flex justify-between text-[10px] font-mono-tabular text-[#6B7079]">
+                    <span>1 min</span>
+                    <span>10 min</span>
+                    <span>20 min</span>
+                  </div>
                 </div>
-                <input
-                  type="range"
-                  min={1}
-                  max={20}
-                  step={1}
-                  disabled={isRunning}
-                  value={targetMinutes}
-                  onChange={(e) => setTargetMinutes(Number(e.target.value))}
-                  className="w-full accent-[#E8833A]"
-                />
-                <div className="flex justify-between text-[10px] font-mono-tabular text-[#6B7079]">
-                  <span>1 min</span>
-                  <span>10 min</span>
-                  <span>20 min</span>
-                </div>
+
+                {(inputTab === 'link' || inputTab === 'upload') && (
+                  <div className="pt-2.5 border-t border-[#2C2F34] space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-xs font-medium text-[#E8E9EB] font-myanmar">
+                        Split into parts{' '}
+                        <span className="text-[#9A9EA6] font-normal">· အပိုင်းခွဲမည်</span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1 p-1 bg-[#0F1012] border border-[#2C2F34] rounded-md">
+                        {(['off', 2, 3, 4, 5, 6, 'custom'] as const).map((opt) => {
+                          const isSelected = splitChoice === opt;
+                          const label =
+                            opt === 'off' ? 'Off' : opt === 'custom' ? 'Custom' : String(opt);
+                          return (
+                            <button
+                              key={String(opt)}
+                              type="button"
+                              disabled={isRunning}
+                              onClick={() => setSplitChoice(opt)}
+                              className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+                                isSelected
+                                  ? 'bg-[#E8833A] text-[#120E0B]'
+                                  : 'text-[#9A9EA6] hover:text-[#E8E9EB]'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
+
+                        {splitChoice === 'custom' && (
+                          <input
+                            type="number"
+                            min={1}
+                            max={12}
+                            disabled={isRunning}
+                            value={customPartCount}
+                            onChange={(e) =>
+                              setCustomPartCount(
+                                Math.max(1, Math.min(12, Number(e.target.value) || 1))
+                              )
+                            }
+                            aria-label="Custom number of parts"
+                            className="studio-input w-12 px-1.5 py-0.5 text-[11px] font-mono-tabular text-center ml-1"
+                          />
+                        )}
+                      </div>
+                    </div>
+
+                    {effectiveSplitCount > 1 && (
+                      <div className="rounded-md bg-[#0F1012] border border-[#2C2F34] px-2.5 py-2 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="text-[#9A9EA6]">
+                            {isProbingDuration
+                              ? 'Checking source duration...'
+                              : probedSourceDurationSec
+                              ? `Source runtime: ${formatShortTime(probedSourceDurationSec)} · Part 1 generated first`
+                              : `Generates Part 1 first · Parts 2–${effectiveSplitCount} generated on demand`}
+                          </span>
+                        </div>
+                        {previewPartRanges.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {previewPartRanges.map((r) => (
+                              <span
+                                key={r.index}
+                                className="px-2 py-0.5 rounded bg-[#17181B] border border-[#2C2F34] text-[11px] font-mono-tabular text-[#E8E9EB]"
+                              >
+                                Part {r.index} · {formatShortTime(r.startSec)}–
+                                {formatShortTime(r.endSec)}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             ) : (
               <div className="pt-2 border-t border-[#2C2F34] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -2754,7 +3097,9 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                   scriptExactWords ? 'Exact words' : 'Polish flow'
                 }`
               : jobMode === 'recap'
-              ? `Recap · ~${targetMinutes} min`
+              ? effectiveSplitCount > 1
+                ? `Recap · ${effectiveSplitCount} parts · ~${targetMinutes} min/part`
+                : `Recap · ~${targetMinutes} min`
               : `Translate · 1:1 timing ${translateWithDubbing ? '+ voice' : '(subtitles)'}`}
           </div>
 

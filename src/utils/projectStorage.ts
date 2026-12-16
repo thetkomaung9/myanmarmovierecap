@@ -128,6 +128,24 @@ export async function persistUserProjectToServer(
   }
 }
 
+export async function persistUserProjectsBatchToServer(
+  projects: MovieRecapProject[]
+): Promise<void> {
+  const userOnly = projects.filter((p) => !p.isDemo);
+  if (userOnly.length === 0) return;
+  try {
+    await fetch('/api/projects', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        projects: userOnly.map((p) => sanitizeProjectForStorage(p, false)),
+      }),
+    });
+  } catch {
+    // Keep localStorage copy even if server call fails
+  }
+}
+
 export async function deleteUserProjectFromServer(
   projectId: string
 ): Promise<void> {

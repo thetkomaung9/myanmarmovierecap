@@ -550,6 +550,20 @@ export const VideoExportAndVeoModal: React.FC<VideoExportAndVeoModalProps> = ({
       setRenderProgressPercent(100);
       setRenderEtaText('Done');
 
+      if (result.updatedProject.series) {
+        onUpdateProject({
+          ...result.updatedProject,
+          series: {
+            ...result.updatedProject.series,
+            parts: result.updatedProject.series.parts.map((pt) =>
+              pt.projectId === result.updatedProject.id
+                ? { ...pt, status: 'rendered' as const }
+                : pt
+            ),
+          },
+        });
+      }
+
       // Trigger automatic download of the final .mp4 video
       const a = document.createElement('a');
       a.href = videoUrl;

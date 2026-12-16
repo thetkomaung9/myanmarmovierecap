@@ -18,9 +18,29 @@ import {
   Upload,
   Video,
   Mic,
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
+  X,
 } from 'lucide-react';
-import { MovieRecapProject } from '../data/recapCatalog';
+import {
+  MovieRecapProject,
+  MovieSeriesMeta,
+  MovieSeriesPart,
+} from '../data/recapCatalog';
 import { VideoExportAndVeoModal } from './VideoExportAndVeoModal';
+import { ExportResultPanel } from './ExportResultPanel';
+import {
+  getActiveSeriesPart,
+  updateSeriesPartStatus,
+} from '../utils/movieSeriesHelpers';
+import { generateSeriesPartProject } from '../utils/seriesPartPipeline';
+import { renderProjectToMp4 } from '../utils/videoRenderer';
+import {
+  RENDERS_UPDATED_EVENT,
+  SavedRenderRecord,
+  listRenders,
+} from '../utils/renderStore';
 import {
   AtomicSyncUnit,
   BlurBox,
@@ -55,6 +75,7 @@ interface ProductionStudioViewProps {
   onAttachLocalVideoFile?: (projectId: string, file: File) => void;
   onSelectProject: (projectId: string) => void;
   onUpdateProject: (updated: MovieRecapProject) => void;
+  onUpdateProjectsBatch?: (projects: MovieRecapProject[]) => void;
   onOpenNewJobModal: () => void;
   onOpenLiveVoiceModal: () => void;
 }
@@ -69,6 +90,7 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
   onAttachLocalVideoFile,
   onSelectProject,
   onUpdateProject,
+  onUpdateProjectsBatch,
   onOpenNewJobModal,
   onOpenLiveVoiceModal,
 }) => {
@@ -103,6 +125,20 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
   const stopRequestedRef = useRef<boolean>(false);
   const previewContainerRef = useRef<HTMLDivElement | null>(null);
   const activeAudioRef = useRef<HTMLAudioElement | null>(null);
+  const latestProjectsRef = useRef<MovieRecapProject[]>(projects);
+
+  const [isBatchGeneratingParts, setIsBatchGeneratingParts] = useState<boolean>(false);
+  const [isBatchRenderingParts, setIsBatchRenderingParts] = useState<boolean>(false);
+  const [batchPartStatusText, setBatchPartStatusText] = useState<string>('');
+  const [seriesPartRenders, setSeriesPartRenders] = useState<
+    Record<string, SavedRenderRecord>
+  >({});
+  const [previewRenderRecord, setPreviewRenderRecord] =
+    useState<SavedRenderRecord | null>(null);
+
+  useEffect(() => {
+    latestProjectsRef.current = projects;
+  }, [projects]);
 
   // Dragging state for interactive canvas overlays (Title, Logo, Extra Text, or Drawing Blur Box)
   const [dragState, setDragState] = useState<{
@@ -142,6 +178,45 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
       setActiveSegmentIdx(0);
     }
   }, [project.id, initialSegmentId, project.units]);
+
+  // Keep latest IndexedDB renders synced for all parts of the current series
+  useEffect(() => {
+    const parts = project.series?.parts;
+    if (!parts || parts.length <= 1) {
+      setSeriesPartRenders({});
+      setPreviewRenderRecord(null);
+      return;
+    }
+
+    let cancelled = false;
+    const refreshRenders = async () => {
+      const nextMap: Record<string, SavedRenderRecord> = {};
+      await Promise.all(
+        parts.map(async (part) => {
+          try {
+            const list = await listRenders(part.projectId);
+            const finalRec = list.find((r) => r.kind === 'final') || list[0];
+            if (finalRec) nextMap[part.projectId] = finalRec;
+          } catch {
+            // Ignore IndexedDB error
+          }
+        })
+      );
+      if (!cancelled) {
+        setSeriesPartRenders(nextMap);
+      }
+    };
+
+    void refreshRenders();
+    const handler = () => {
+      void refreshRenders();
+    };
+    window.addEventListener(RENDERS_UPDATED_EVENT, handler);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(RENDERS_UPDATED_EVENT, handler);
+    };
+  }, [project.series]);
 
   // Playback simulation timer through segments
   useEffect(() => {
@@ -715,6 +790,276 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
     appendLog(`Attached local video source: ${file.name} (${(file.size / 1048576).toFixed(1)} MB)`);
   };
 
+  // --- MOVIE SERIES MULTI-PART HANDLERS ---
+  const activeSeries =
+    project.series && project.series.parts.length > 1 ? project.series : undefined;
+  const activeSeriesPart = activeSeries ? getActiveSeriesPart(project) : undefined;
+  const activeSeriesPartIdx =
+    activeSeries && activeSeriesPart
+      ? activeSeries.parts.findIndex((p) => p.index === activeSeriesPart.index)
+      : -1;
+  const prevSeriesPart =
+    activeSeries && activeSeriesPartIdx > 0
+      ? activeSeries.parts[activeSeriesPartIdx - 1]
+      : undefined;
+  const nextSeriesPart =
+    activeSeries &&
+    activeSeriesPartIdx >= 0 &&
+    activeSeriesPartIdx < activeSeries.parts.length - 1
+      ? activeSeries.parts[activeSeriesPartIdx + 1]
+      : undefined;
+
+  const commitSeriesProjectsUpdate = (
+    seriesId: string,
+    nextSeries: MovieSeriesMeta,
+    updatedPartProject?: MovieRecapProject
+  ) => {
+    const updatedList = latestProjectsRef.current
+      .filter((p) => p.series?.seriesId === seriesId)
+      .map((p) => {
+        if (updatedPartProject && p.id === updatedPartProject.id) {
+          return { ...updatedPartProject, series: nextSeries };
+        }
+        return { ...p, series: nextSeries };
+      });
+
+    if (updatedList.length === 0) return;
+
+    latestProjectsRef.current = latestProjectsRef.current.map(
+      (p) => updatedList.find((u) => u.id === p.id) || p
+    );
+
+    if (onUpdateProjectsBatch) {
+      onUpdateProjectsBatch(updatedList);
+    } else {
+      for (const item of updatedList) {
+        onUpdateProject(item);
+      }
+    }
+  };
+
+  const runGenerateSinglePart = async (part: MovieSeriesPart): Promise<boolean> => {
+    const currentList = latestProjectsRef.current;
+    const partProj =
+      currentList.find((p) => p.id === part.projectId) ||
+      (project.id === part.projectId ? project : undefined);
+    const seriesNow = partProj?.series || project.series;
+    if (!partProj || !seriesNow) return false;
+
+    const analyzingSeries = updateSeriesPartStatus(seriesNow, part.index, {
+      status: 'analyzing',
+    });
+    commitSeriesProjectsUpdate(seriesNow.seriesId, analyzingSeries);
+    setPipelineError(null);
+    setBatchPartStatusText(
+      `Generating Part ${part.index}/${seriesNow.partCount} (${formatShortTime(part.startSec)}–${formatShortTime(part.endSec)})...`
+    );
+    appendLog(
+      `Generating Part ${part.index}/${seriesNow.partCount} (${formatShortTime(part.startSec)}–${formatShortTime(part.endSec)})...`
+    );
+
+    try {
+      const result = await generateSeriesPartProject({
+        targetProject: { ...partProj, series: analyzingSeries },
+        allProjects: latestProjectsRef.current,
+        part,
+        shouldCancel: () => stopRequestedRef.current,
+        onStatus: (msg) => {
+          setPipelineStepLabel(msg);
+          setBatchPartStatusText(msg);
+        },
+      });
+      commitSeriesProjectsUpdate(
+        seriesNow.seriesId,
+        result.nextSeries,
+        result.updatedPartProject
+      );
+      setPipelineStepLabel('Ready');
+      setBatchPartStatusText(
+        `Part ${part.index}/${seriesNow.partCount} ready (${result.updatedPartProject.units.length} scenes)`
+      );
+      appendLog(
+        `Completed Part ${part.index}/${seriesNow.partCount} (${result.updatedPartProject.units.length} scenes).`
+      );
+      return true;
+    } catch (err: unknown) {
+      const latestSeries =
+        latestProjectsRef.current.find((p) => p.series?.seriesId === seriesNow.seriesId)
+          ?.series || seriesNow;
+      const revertedSeries = updateSeriesPartStatus(latestSeries, part.index, {
+        status: 'pending',
+      });
+      commitSeriesProjectsUpdate(seriesNow.seriesId, revertedSeries);
+
+      const payload = extractApiErrorPayload(err);
+      const msg =
+        err instanceof Error ? err.message : `Failed to generate Part ${part.index}`;
+      setPipelineError({
+        message: typeof payload?.error === 'string' ? payload.error : msg,
+        messageMm: typeof payload?.errorMm === 'string' ? payload.errorMm : undefined,
+        rateLimitUrl: extractRateLimitUrl(payload, msg),
+      });
+      setPipelineStepLabel(`Part ${part.index} failed`);
+      setBatchPartStatusText(`Part ${part.index} error: ${msg}`);
+      appendLog(`Part ${part.index} generation failed: ${msg}`);
+      return false;
+    }
+  };
+
+  const handleGeneratePartClick = async (part: MovieSeriesPart) => {
+    if (isBatchGeneratingParts || isBatchRenderingParts || isPipelineRunning) return;
+    stopRequestedRef.current = false;
+    setIsBatchGeneratingParts(true);
+    try {
+      await runGenerateSinglePart(part);
+    } finally {
+      setIsBatchGeneratingParts(false);
+    }
+  };
+
+  const handleGenerateNextPendingPart = async () => {
+    if (!activeSeries || isBatchGeneratingParts || isBatchRenderingParts) return;
+    const nextPending = activeSeries.parts
+      .filter((p) => p.status === 'pending')
+      .sort((a, b) => a.index - b.index)[0];
+    if (!nextPending) return;
+    onSelectProject(nextPending.projectId);
+    stopRequestedRef.current = false;
+    setIsBatchGeneratingParts(true);
+    try {
+      await runGenerateSinglePart(nextPending);
+    } finally {
+      setIsBatchGeneratingParts(false);
+    }
+  };
+
+  const handleGenerateAllRemainingParts = async () => {
+    if (!activeSeries || isBatchGeneratingParts || isBatchRenderingParts) return;
+    const pendingList = activeSeries.parts
+      .filter((p) => p.status === 'pending')
+      .sort((a, b) => a.index - b.index);
+    if (pendingList.length === 0) return;
+
+    stopRequestedRef.current = false;
+    setIsBatchGeneratingParts(true);
+    setActiveBottomTab('logs');
+    try {
+      for (const pendingPart of pendingList) {
+        if (stopRequestedRef.current) {
+          setBatchPartStatusText('Stopped remaining parts generation.');
+          break;
+        }
+        onSelectProject(pendingPart.projectId);
+        const ok = await runGenerateSinglePart(pendingPart);
+        if (!ok) break;
+      }
+    } finally {
+      setIsBatchGeneratingParts(false);
+    }
+  };
+
+  const handleRenderAllReadyParts = async () => {
+    if (!activeSeries || isBatchRenderingParts || isBatchGeneratingParts) return;
+    const renderableParts = activeSeries.parts
+      .filter((p) => p.status === 'ready' || p.status === 'rendered')
+      .sort((a, b) => a.index - b.index);
+    if (renderableParts.length === 0) return;
+
+    if (!effectiveStudioVideoUrl) {
+      setPipelineError({
+        message:
+          'Attach or download the source MP4 video first before batch rendering all parts.',
+        messageMm:
+          'အပိုင်းအားလုံး MP4 မထုတ်မီ မူရင်း MP4 ဗီဒီယိုဖိုင်ကို တင်ထားပါ (သို့) ဒေါင်းလုဒ်ဆွဲပါ။',
+      });
+      return;
+    }
+
+    stopRequestedRef.current = false;
+    setIsBatchRenderingParts(true);
+    setPipelineError(null);
+    setActiveBottomTab('logs');
+
+    try {
+      for (let i = 0; i < renderableParts.length; i++) {
+        if (stopRequestedRef.current) {
+          setBatchPartStatusText('Batch render stopped.');
+          break;
+        }
+        const part = renderableParts[i];
+        const partProj = latestProjectsRef.current.find(
+          (p) => p.id === part.projectId
+        );
+        if (!partProj || partProj.units.length === 0) continue;
+
+        onSelectProject(partProj.id);
+        setBatchPartStatusText(
+          `Rendering Part ${part.index}/${activeSeries.partCount} (${i + 1}/${renderableParts.length})...`
+        );
+        appendLog(
+          `Rendering MP4 for Part ${part.index}/${activeSeries.partCount}...`
+        );
+
+        try {
+          const res = await renderProjectToMp4({
+            project: partProj,
+            effectiveVideoUrl: effectiveStudioVideoUrl,
+            shouldCancel: () => stopRequestedRef.current,
+            onProgress: (info) => {
+              setPipelineStepLabel(
+                `Render Part ${part.index} · ${info.percent}%`
+              );
+              setBatchPartStatusText(
+                `Rendering Part ${part.index}/${activeSeries.partCount} · ${info.percent}% — ${info.stage}`
+              );
+            },
+            onProjectUpdated: (updated) => {
+              onUpdateProject(updated);
+            },
+          });
+
+          const latestSeries =
+            latestProjectsRef.current.find(
+              (p) => p.series?.seriesId === activeSeries.seriesId
+            )?.series ||
+            res.updatedProject.series ||
+            activeSeries;
+          const nextSeries = updateSeriesPartStatus(latestSeries, part.index, {
+            status: 'rendered',
+          });
+          commitSeriesProjectsUpdate(
+            activeSeries.seriesId,
+            nextSeries,
+            res.updatedProject
+          );
+
+          setSeriesPartRenders((prev) => ({
+            ...prev,
+            [part.projectId]: res.savedRecord,
+          }));
+          setPreviewRenderRecord(res.savedRecord);
+          appendLog(
+            `Finished MP4 render for Part ${part.index}: ${res.fileName}`
+          );
+        } catch (renderErr: unknown) {
+          const msg =
+            renderErr instanceof Error
+              ? renderErr.message
+              : `Render failed for Part ${part.index}`;
+          setPipelineError({
+            message: msg,
+            messageMm: `Part ${part.index} MP4 ထုတ်ရာတွင် အမှားဖြစ်ပွားပါသည်။`,
+          });
+          appendLog(`Batch render error on Part ${part.index}: ${msg}`);
+          break;
+        }
+      }
+      setPipelineStepLabel('Ready');
+    } finally {
+      setIsBatchRenderingParts(false);
+    }
+  };
+
   const [canvasW, canvasH] = getOutputCanvasSize(project.overlays.outputRatio);
   const aspectStyle =
     project.overlays.outputRatio === '9:16'
@@ -834,6 +1179,204 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
           </button>
         </div>
       </div>
+
+      {/* MOVIE PARTS BAR (Multi-part Recap Workflow) */}
+      {activeSeries && (
+        <div className="studio-panel p-3 sm:p-3.5 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              <button
+                type="button"
+                disabled={!prevSeriesPart || isBatchGeneratingParts || isBatchRenderingParts}
+                onClick={() => prevSeriesPart && onSelectProject(prevSeriesPart.projectId)}
+                className="studio-btn-secondary px-2 py-1 text-xs flex items-center gap-1 disabled:opacity-40 cursor-pointer"
+                title={
+                  prevSeriesPart
+                    ? `Part ${prevSeriesPart.index} (${formatShortTime(prevSeriesPart.startSec)}–${formatShortTime(prevSeriesPart.endSec)})`
+                    : 'First part'
+                }
+              >
+                <ChevronLeft className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <span>Prev part</span>
+              </button>
+
+              <div className="flex flex-wrap items-center gap-1 p-1 bg-[#0F1012] border border-[#2C2F34] rounded-md">
+                {activeSeries.parts.map((part) => {
+                  const isActive = part.projectId === project.id;
+                  const rangeTooltip = `${formatShortTime(part.startSec)}–${formatShortTime(part.endSec)}`;
+                  return (
+                    <button
+                      key={part.projectId}
+                      type="button"
+                      onClick={() => onSelectProject(part.projectId)}
+                      title={`Part ${part.index} · ${rangeTooltip} (${part.status})`}
+                      className={`px-2.5 py-1 rounded text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
+                        isActive
+                          ? 'bg-[#1F2125] border border-[#E8833A] text-[#E8E9EB]'
+                          : 'border border-transparent text-[#9A9EA6] hover:text-[#E8E9EB] hover:bg-[#17181B]'
+                      }`}
+                    >
+                      {part.status === 'analyzing' ? (
+                        <Loader2
+                          className="w-3 h-3 animate-spin text-[#E8833A]"
+                          strokeWidth={2}
+                        />
+                      ) : part.status === 'rendered' ? (
+                        <CheckCircle2
+                          className="w-3 h-3 text-[#3FB37F]"
+                          strokeWidth={2}
+                        />
+                      ) : part.status === 'ready' ? (
+                        <span className="w-2 h-2 rounded-full bg-[#3FB37F]" />
+                      ) : (
+                        <span className="w-2 h-2 rounded-full bg-[#6B7079]" />
+                      )}
+                      <span>Part {part.index}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                disabled={!nextSeriesPart || isBatchGeneratingParts || isBatchRenderingParts}
+                onClick={() => nextSeriesPart && onSelectProject(nextSeriesPart.projectId)}
+                className="studio-btn-secondary px-2 py-1 text-xs flex items-center gap-1 disabled:opacity-40 cursor-pointer"
+                title={
+                  nextSeriesPart
+                    ? `Part ${nextSeriesPart.index} (${formatShortTime(nextSeriesPart.startSec)}–${formatShortTime(nextSeriesPart.endSec)})`
+                    : 'Last part'
+                }
+              >
+                <span>Next part</span>
+                <ChevronRight className="w-3.5 h-3.5" strokeWidth={1.75} />
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {activeSeries.parts.some((p) => p.status === 'pending') && (
+                <>
+                  <button
+                    type="button"
+                    disabled={isBatchGeneratingParts || isBatchRenderingParts || isPipelineRunning}
+                    onClick={handleGenerateNextPendingPart}
+                    className="studio-btn-secondary px-2.5 py-1 text-xs flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
+                  >
+                    {isBatchGeneratingParts ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#E8833A]" strokeWidth={1.75} />
+                    ) : (
+                      <Play className="w-3.5 h-3.5 text-[#E8833A]" strokeWidth={1.75} />
+                    )}
+                    <span>Generate next part</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isBatchGeneratingParts || isBatchRenderingParts || isPipelineRunning}
+                    onClick={handleGenerateAllRemainingParts}
+                    className="studio-btn-secondary px-2.5 py-1 text-xs flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
+                  >
+                    <Layers className="w-3.5 h-3.5 text-[#E8833A]" strokeWidth={1.75} />
+                    <span>Generate all remaining</span>
+                  </button>
+                </>
+              )}
+
+              <button
+                type="button"
+                disabled={
+                  isBatchRenderingParts ||
+                  isBatchGeneratingParts ||
+                  !activeSeries.parts.some(
+                    (p) => p.status === 'ready' || p.status === 'rendered'
+                  )
+                }
+                onClick={handleRenderAllReadyParts}
+                className="studio-btn-primary px-3 py-1 text-xs flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
+              >
+                {isBatchRenderingParts ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.75} />
+                ) : (
+                  <Film className="w-3.5 h-3.5" strokeWidth={1.75} />
+                )}
+                <span>Render all parts</span>
+              </button>
+            </div>
+          </div>
+
+          {(batchPartStatusText || Object.keys(seriesPartRenders).length > 0) && (
+            <div className="pt-2 border-t border-[#2C2F34] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <div className="font-mono-tabular text-[#9A9EA6]">
+                {activeSeriesPart && (
+                  <span className="text-[#E8E9EB] mr-2">
+                    Part {activeSeriesPart.index}/{activeSeries.partCount} (
+                    {formatShortTime(activeSeriesPart.startSec)}–
+                    {formatShortTime(activeSeriesPart.endSec)})
+                  </span>
+                )}
+                {batchPartStatusText && (
+                  <span className="text-[#E8833A]">{batchPartStatusText}</span>
+                )}
+              </div>
+
+              {Object.keys(seriesPartRenders).length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[#6B7079]">Saved renders:</span>
+                  {activeSeries.parts.map((part) => {
+                    const rec = seriesPartRenders[part.projectId];
+                    if (!rec) return null;
+                    const isPreviewing = previewRenderRecord?.id === rec.id;
+                    return (
+                      <button
+                        key={rec.id}
+                        type="button"
+                        onClick={() => {
+                          onSelectProject(part.projectId);
+                          setPreviewRenderRecord(isPreviewing ? null : rec);
+                        }}
+                        className={`px-2 py-0.5 rounded border text-[11px] flex items-center gap-1 cursor-pointer ${
+                          isPreviewing
+                            ? 'bg-[#1F2125] border-[#E8833A] text-[#E8E9EB]'
+                            : 'bg-[#0F1012] border-[#2C2F34] text-[#3FB37F] hover:border-[#3FB37F]'
+                        }`}
+                      >
+                        <Play className="w-3 h-3" strokeWidth={1.75} />
+                        <span>Part {part.index} MP4</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {previewRenderRecord && (
+            <div className="pt-2 border-t border-[#2C2F34] space-y-2">
+              <div className="flex items-center justify-between text-xs text-[#9A9EA6]">
+                <span>Rendered output preview · {previewRenderRecord.fileName}</span>
+                <button
+                  type="button"
+                  onClick={() => setPreviewRenderRecord(null)}
+                  aria-label="Close render preview"
+                  className="p-1 rounded text-[#9A9EA6] hover:text-[#E8E9EB] hover:bg-[#26292D] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+                </button>
+              </div>
+              <ExportResultPanel
+                blob={previewRenderRecord.blob}
+                fileName={previewRenderRecord.fileName}
+                mimeType={previewRenderRecord.mimeType}
+                durationSec={previewRenderRecord.duration}
+                width={previewRenderRecord.width}
+                height={previewRenderRecord.height}
+                srtText={previewRenderRecord.srtText}
+                srtFileName={previewRenderRecord.srtFileName}
+              />
+            </div>
+          )}
+        </div>
+      )}
 
       {pipelineError && (
         <div className="studio-panel border-l-[3px] border-l-[#E5534B] p-3.5 text-xs flex flex-wrap items-start justify-between gap-3">
@@ -1098,6 +1641,51 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
 
         {/* CENTER PANE (6 cols): Interactive Frame Preview Canvas + Scrubber + Segment/Log Console */}
         <div className="lg:col-span-6 space-y-4">
+          {activeSeriesPart &&
+          (activeSeriesPart.status === 'pending' ||
+            activeSeriesPart.status === 'analyzing') &&
+          project.units.length === 0 ? (
+            <div className="studio-panel p-6 sm:p-8 text-center space-y-4">
+              <div className="mx-auto max-w-md space-y-2">
+                <div className="text-xs font-mono-tabular text-[#E8833A]">
+                  Part {activeSeriesPart.index} of {activeSeries?.partCount} ·{' '}
+                  {formatShortTime(activeSeriesPart.startSec)}–
+                  {formatShortTime(activeSeriesPart.endSec)}
+                </div>
+                <h3 className="text-[16px] font-semibold text-[#E8E9EB]">
+                  {activeSeriesPart.status === 'analyzing'
+                    ? `Generating Part ${activeSeriesPart.index}...`
+                    : `Part ${activeSeriesPart.index} is ready to generate`}
+                </h3>
+                <p className="text-xs text-[#9A9EA6] font-myanmar">
+                  {activeSeriesPart.status === 'analyzing'
+                    ? batchPartStatusText ||
+                      'Analyzing this video window with previous parts context...'
+                    : `အပိုင်း (${mmNumber(activeSeriesPart.index)}) အတွက် ဗီဒီယိုပိုင်းခြား စိစစ်ပြီး မြန်မာနောက်ခံစကားပြော ဖန်တီးပါမည်။`}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  disabled={activeSeriesPart.status === 'analyzing' || isBatchGeneratingParts}
+                  onClick={() => handleGeneratePartClick(activeSeriesPart)}
+                  className="studio-btn-primary px-4 py-2 text-xs flex items-center gap-2 disabled:opacity-50 cursor-pointer"
+                >
+                  {activeSeriesPart.status === 'analyzing' ? (
+                    <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.75} />
+                  ) : (
+                    <Play className="w-4 h-4" strokeWidth={1.75} />
+                  )}
+                  <span>
+                    Generate Part {activeSeriesPart.index} (
+                    {formatShortTime(activeSeriesPart.startSec)}–
+                    {formatShortTime(activeSeriesPart.endSec)})
+                  </span>
+                </button>
+              </div>
+            </div>
+          ) : (
           <div className="studio-panel p-4 space-y-3.5">
             {/* Canvas Top Header */}
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -1434,6 +2022,7 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
               </div>
             </div>
           </div>
+          )}
 
           {/* Bottom Console: Switchable Segments Strip vs Run Logs */}
           <div className="studio-panel overflow-hidden">
@@ -1728,7 +2317,8 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
                 Episode label
               </h3>
               <span className="text-[11px] font-myanmar text-[#E8833A]">
-                အပိုင်း ({mmNumber(project.overlays.currentEpisodeIndex)})
+                {project.overlays.extraText ||
+                  `အပိုင်း (${mmNumber(project.overlays.currentEpisodeIndex)})`}
               </span>
             </div>
 
@@ -1741,23 +2331,40 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
             />
 
             <div className="flex flex-wrap items-center gap-1.5">
-              {[1, 2, 3, 4].map((epNum) => (
-                <button
-                  key={epNum}
-                  onClick={() =>
-                    updateOverlays({
-                      currentEpisodeIndex: epNum,
-                      extraText: `အပိုင်း (${mmNumber(epNum)})`,
-                    })
-                  }
-                  className="px-2 py-1 bg-[#0F1012] hover:bg-[#1F2125] border border-[#2C2F34] rounded text-[11px] font-myanmar text-[#9A9EA6] hover:text-[#E8E9EB] cursor-pointer"
-                >
-                  အပိုင်း ({mmNumber(epNum)})
-                </button>
-              ))}
+              {Array.from(
+                { length: activeSeries ? activeSeries.partCount : 4 },
+                (_, idx) => idx + 1
+              ).map((epNum) => {
+                const labelText = `အပိုင်း (${mmNumber(epNum)})`;
+                const isSelected = project.overlays.extraText === labelText;
+                return (
+                  <button
+                    key={epNum}
+                    type="button"
+                    onClick={() =>
+                      updateOverlays({
+                        currentEpisodeIndex: epNum,
+                        extraText: labelText,
+                      })
+                    }
+                    className={`px-2 py-1 rounded text-[11px] font-myanmar cursor-pointer border transition-colors ${
+                      isSelected
+                        ? 'bg-[#1F2125] border-[#E8833A] text-[#E8E9EB]'
+                        : 'bg-[#0F1012] hover:bg-[#1F2125] border-[#2C2F34] text-[#9A9EA6] hover:text-[#E8E9EB]'
+                    }`}
+                  >
+                    {labelText}
+                  </button>
+                );
+              })}
               <button
+                type="button"
                 onClick={() => updateOverlays({ extraText: 'ဇာတ်သိမ်းပိုင်း' })}
-                className="px-2 py-1 bg-[#0F1012] hover:bg-[#1F2125] border border-[#2C2F34] rounded text-[11px] font-myanmar text-[#9A9EA6] hover:text-[#E8E9EB] cursor-pointer"
+                className={`px-2 py-1 rounded text-[11px] font-myanmar cursor-pointer border transition-colors ${
+                  project.overlays.extraText === 'ဇာတ်သိမ်းပိုင်း'
+                    ? 'bg-[#1F2125] border-[#E8833A] text-[#E8E9EB]'
+                    : 'bg-[#0F1012] hover:bg-[#1F2125] border-[#2C2F34] text-[#9A9EA6] hover:text-[#E8E9EB]'
+                }`}
               >
                 ဇာတ်သိမ်းပိုင်း
               </button>

@@ -1411,11 +1411,39 @@ For each shot, provide:
     }
   });
 
-  // 10b. YouTube URL Video Understanding & Timestamped Transcription (LOW resolution + sequential chunks > 10m)
+  // 10a-meta. Lightweight YouTube duration probe for multi-part range preview
+  app.get("/api/recap/youtube-meta", async (req, res) => {
+    try {
+      const youtubeUrl = String(req.query.youtubeUrl || req.query.url || "");
+      const videoId = extractYoutubeVideoId(youtubeUrl);
+      if (!videoId) {
+        return res.status(400).json({ error: "Invalid YouTube URL." });
+      }
+      const durationSec = await probeYoutubeDurationSec(videoId);
+      return res.json({
+        videoId,
+        durationSec: durationSec && durationSec > 0 ? Math.round(durationSec) : null,
+      });
+    } catch (error: unknown) {
+      return res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to probe YouTube metadata",
+      });
+    }
+  });
+
+  // 10b. YouTube URL Video Understanding & Timestamped Transcription (LOW resolution + sequential chunks > 10m + optional partRange)
   app.post("/api/recap/analyze-youtube", async (req, res) => {
     const responder = createProgressResponder(req, res);
     try {
-      const { youtubeUrl, mode, targetMinutes } = req.body;
+      const {
+        youtubeUrl,
+        mode,
+        targetMinutes,
+        partRange,
+        partIndex,
+        partCount,
+        previousPartsSummary,
+      } = req.body;
       const videoId = extractYoutubeVideoId(String(youtubeUrl || ""));
       if (!videoId) {
         return responder.sendError(400, {
@@ -1431,6 +1459,17 @@ For each shot, provide:
       const isRecapMode = mode !== "translate";
       const desiredMinutes = Math.max(1, Math.min(20, Number(targetMinutes) || 5));
 
+      const parsedPartRange =
+        partRange &&
+        Number.isFinite(Number(partRange.startSec)) &&
+        Number.isFinite(Number(partRange.endSec)) &&
+        Number(partRange.endSec) > Number(partRange.startSec)
+          ? {
+              startSec: Math.max(0, Math.round(Number(partRange.startSec))),
+              endSec: Math.round(Number(partRange.endSec)),
+            }
+          : null;
+
       responder.onProgress({
         stage: "probing_video",
         message: "Checking YouTube video runtime to optimize token usage...",
@@ -1438,12 +1477,21 @@ For each shot, provide:
       const knownDurationSec = await probeYoutubeDurationSec(videoId);
 
       const parsed = await analyzeVideoWithLowResAndChunking({
-        contextLabel: "analyze-youtube",
+        contextLabel: parsedPartRange
+          ? `analyze-youtube-part-${partIndex || 1}`
+          : "analyze-youtube",
         fileUri: normalizedUrl,
         sourceLabel: "this YouTube video",
         knownDurationSec,
         isRecapMode,
         desiredMinutes,
+        partRange: parsedPartRange,
+        partIndex: partIndex ? Number(partIndex) : undefined,
+        partCount: partCount ? Number(partCount) : undefined,
+        previousPartsSummary:
+          typeof previousPartsSummary === "string"
+            ? previousPartsSummary
+            : undefined,
         onProgress: responder.onProgress,
       });
 
@@ -1454,13 +1502,16 @@ For each shot, provide:
       );
       const rawSourceMin = Number(parsed.sourceDurationMinutes);
       const actualVideoMinutes =
-        Number.isFinite(rawSourceMin) && rawSourceMin > 0
-          ? rawSourceMin
-          : knownDurationSec && knownDurationSec > 0
+        knownDurationSec && knownDurationSec > 0
           ? knownDurationSec / 60
+          : Number.isFinite(rawSourceMin) && rawSourceMin > 0
+          ? rawSourceMin
           : Math.max(0.1, maxSegEndSec / 60);
+      const activeSpanMinutes = parsedPartRange
+        ? Math.max(0.1, (parsedPartRange.endSec - parsedPartRange.startSec) / 60)
+        : actualVideoMinutes;
       const effectiveTargetMinutes = Number(
-        Math.min(desiredMinutes, Math.max(0.1, actualVideoMinutes)).toFixed(2)
+        Math.min(desiredMinutes, Math.max(0.1, activeSpanMinutes)).toFixed(2)
       );
 
       return responder.sendResult({
@@ -1494,6 +1545,43 @@ For each shot, provide:
       Math.min(20, Number(req.headers["x-target-minutes"]) || 5)
     );
     const headerDurationSec = Number(req.headers["x-duration-sec"]);
+
+    let parsedPartRange: { startSec: number; endSec: number } | null = null;
+    if (req.headers["x-part-range"]) {
+      try {
+        const pr = JSON.parse(String(req.headers["x-part-range"]));
+        if (
+          pr &&
+          Number.isFinite(Number(pr.startSec)) &&
+          Number.isFinite(Number(pr.endSec)) &&
+          Number(pr.endSec) > Number(pr.startSec)
+        ) {
+          parsedPartRange = {
+            startSec: Math.max(0, Math.round(Number(pr.startSec))),
+            endSec: Math.round(Number(pr.endSec)),
+          };
+        }
+      } catch {
+        // Ignore malformed optional part range header
+      }
+    }
+    const partIndex = req.headers["x-part-index"]
+      ? Number(req.headers["x-part-index"])
+      : undefined;
+    const partCount = req.headers["x-part-count"]
+      ? Number(req.headers["x-part-count"])
+      : undefined;
+    let previousPartsSummary: string | undefined;
+    if (req.headers["x-previous-parts-summary"]) {
+      try {
+        previousPartsSummary = decodeURIComponent(
+          String(req.headers["x-previous-parts-summary"])
+        );
+      } catch {
+        previousPartsSummary = String(req.headers["x-previous-parts-summary"]);
+      }
+    }
+
     const extMatch = path.extname(rawName).toLowerCase();
     const safeExt = [".mp4", ".mov", ".webm"].includes(extMatch)
       ? extMatch
@@ -1581,13 +1669,19 @@ For each shot, provide:
 
       const isRecapMode = mode !== "translate";
       const parsed = await analyzeVideoWithLowResAndChunking({
-        contextLabel: "upload-video",
+        contextLabel: parsedPartRange
+          ? `upload-video-part-${partIndex || 1}`
+          : "upload-video",
         fileUri: fileInfo.uri,
         mimeType: fileInfo.mimeType || mimeType,
         sourceLabel: `this uploaded video (${rawName})`,
         knownDurationSec,
         isRecapMode,
         desiredMinutes: targetMinutes,
+        partRange: parsedPartRange,
+        partIndex,
+        partCount,
+        previousPartsSummary,
         onProgress: responder.onProgress,
       });
 
@@ -1598,25 +1692,125 @@ For each shot, provide:
       );
       const rawSourceMin = Number(parsed.sourceDurationMinutes);
       const actualVideoMinutes =
-        Number.isFinite(rawSourceMin) && rawSourceMin > 0
-          ? rawSourceMin
-          : knownDurationSec && knownDurationSec > 0
+        knownDurationSec && knownDurationSec > 0
           ? knownDurationSec / 60
+          : Number.isFinite(rawSourceMin) && rawSourceMin > 0
+          ? rawSourceMin
           : Math.max(0.1, maxSegEndSec / 60);
+      const activeSpanMinutes = parsedPartRange
+        ? Math.max(0.1, (parsedPartRange.endSec - parsedPartRange.startSec) / 60)
+        : actualVideoMinutes;
       const effectiveTargetMinutes = Number(
-        Math.min(targetMinutes, Math.max(0.1, actualVideoMinutes)).toFixed(2)
+        Math.min(targetMinutes, Math.max(0.1, activeSpanMinutes)).toFixed(2)
       );
 
       return responder.sendResult({
         ...parsed,
         sourceDurationMinutes: Number(actualVideoMinutes.toFixed(2)),
         effectiveTargetMinutes,
+        geminiFileUri: fileInfo.uri,
+        geminiFileMimeType: fileInfo.mimeType || mimeType,
       });
     } catch (error: unknown) {
       const friendly = formatFriendlyGeminiError(error, "upload-video");
       return responder.sendError(friendly.status, friendly);
     } finally {
       fs.promises.unlink(tmpFilePath).catch(() => {});
+    }
+  });
+
+  // 10c-1b. Analyze an already-uploaded Gemini Files API video URI for a specific part window
+  app.post("/api/recap/analyze-uploaded-file", async (req, res) => {
+    const responder = createProgressResponder(req, res);
+    try {
+      const {
+        fileUri,
+        mimeType,
+        fileName,
+        mode,
+        targetMinutes,
+        durationSec,
+        partRange,
+        partIndex,
+        partCount,
+        previousPartsSummary,
+      } = req.body || {};
+
+      const cleanUri = String(fileUri || "").trim();
+      if (
+        !cleanUri.startsWith("https://generativelanguage.googleapis.com/")
+      ) {
+        return responder.sendError(400, {
+          code: "INVALID_FILE_URI",
+          error: "Valid Gemini Files API URI is required.",
+          errorMm: "Gemini ဗီဒီယိုဖိုင် URI မမှန်ကန်ပါ။",
+        });
+      }
+
+      const isRecapMode = mode !== "translate";
+      const desiredMinutes = Math.max(1, Math.min(20, Number(targetMinutes) || 5));
+      const knownDurationSec =
+        Number.isFinite(Number(durationSec)) && Number(durationSec) > 0
+          ? Number(durationSec)
+          : null;
+      const parsedPartRange =
+        partRange &&
+        Number.isFinite(Number(partRange.startSec)) &&
+        Number.isFinite(Number(partRange.endSec)) &&
+        Number(partRange.endSec) > Number(partRange.startSec)
+          ? {
+              startSec: Math.max(0, Math.round(Number(partRange.startSec))),
+              endSec: Math.round(Number(partRange.endSec)),
+            }
+          : null;
+
+      const parsed = await analyzeVideoWithLowResAndChunking({
+        contextLabel: `analyze-uploaded-part-${partIndex || 1}`,
+        fileUri: cleanUri,
+        mimeType: String(mimeType || "video/mp4"),
+        sourceLabel: `this uploaded video (${String(fileName || "video.mp4")})`,
+        knownDurationSec,
+        isRecapMode,
+        desiredMinutes,
+        partRange: parsedPartRange,
+        partIndex: partIndex ? Number(partIndex) : undefined,
+        partCount: partCount ? Number(partCount) : undefined,
+        previousPartsSummary:
+          typeof previousPartsSummary === "string"
+            ? previousPartsSummary
+            : undefined,
+        onProgress: responder.onProgress,
+      });
+
+      const segments = parsed.segments || [];
+      const maxSegEndSec = segments.reduce(
+        (max, s) => Math.max(max, Number(s.end) || 0),
+        0
+      );
+      const rawSourceMin = Number(parsed.sourceDurationMinutes);
+      const actualVideoMinutes =
+        knownDurationSec && knownDurationSec > 0
+          ? knownDurationSec / 60
+          : Number.isFinite(rawSourceMin) && rawSourceMin > 0
+          ? rawSourceMin
+          : Math.max(0.1, maxSegEndSec / 60);
+      const activeSpanMinutes = parsedPartRange
+        ? Math.max(0.1, (parsedPartRange.endSec - parsedPartRange.startSec) / 60)
+        : actualVideoMinutes;
+      const effectiveTargetMinutes = Number(
+        Math.min(desiredMinutes, Math.max(0.1, activeSpanMinutes)).toFixed(2)
+      );
+
+      return responder.sendResult({
+        ...parsed,
+        sourceDurationMinutes: Number(actualVideoMinutes.toFixed(2)),
+        effectiveTargetMinutes,
+        geminiFileUri: cleanUri,
+        geminiFileMimeType: String(mimeType || "video/mp4"),
+      });
+    } catch (error: unknown) {
+      const friendly = formatFriendlyGeminiError(error, "analyze-uploaded-file");
+      return responder.sendError(friendly.status, friendly);
     }
   });
 
@@ -1777,16 +1971,24 @@ For each shot, provide:
 
   app.post("/api/projects", async (req, res) => {
     try {
-      const { project } = req.body;
-      if (!project || typeof project.id !== "string") {
+      const { project, projects } = req.body || {};
+      const incomingList: Array<{ id: string }> = Array.isArray(projects)
+        ? projects.filter((p) => p && typeof p.id === "string")
+        : project && typeof project.id === "string"
+        ? [project]
+        : [];
+      if (incomingList.length === 0) {
         return res.status(400).json({ error: "Valid project object with id is required." });
       }
       const current = (await readStoredProjects()) as Array<{ id: string }>;
-      const idx = current.findIndex((p) => p.id === project.id);
-      if (idx >= 0) {
-        current[idx] = project;
-      } else {
-        current.unshift(project);
+      for (let i = incomingList.length - 1; i >= 0; i--) {
+        const item = incomingList[i];
+        const idx = current.findIndex((p) => p.id === item.id);
+        if (idx >= 0) {
+          current[idx] = item;
+        } else {
+          current.unshift(item);
+        }
       }
       await writeStoredProjects(current.slice(0, 60));
       return res.json({ ok: true });

@@ -46,6 +46,7 @@ import {
   loadUploadedVideoBlob,
   loadUserProjectsFromLocal,
   persistUserProjectToServer,
+  persistUserProjectsBatchToServer,
   saveShowDemoPreference,
   saveUploadedVideoBlob,
   saveUserProjectsToLocal,
@@ -254,14 +255,24 @@ export default function App() {
 
       const localOrServer =
         mergedList.length > 0 ? mergedList : loadUserProjectsFromLocal();
+      const seriesBlobUrlCache = new Map<string, string>();
       for (const proj of localOrServer) {
         if (proj.hasUploadedVideo && !attachedVideoUrlsRef.current[proj.id]) {
-          const blob = await loadUploadedVideoBlob(proj.id);
-          if (blob && !cancelled) {
-            const objUrl = URL.createObjectURL(blob);
+          const seriesKey = proj.series?.seriesId;
+          let objUrl = seriesKey ? seriesBlobUrlCache.get(seriesKey) : undefined;
+          if (!objUrl) {
+            const blob =
+              (await loadUploadedVideoBlob(proj.id)) ||
+              (seriesKey ? await loadUploadedVideoBlob(seriesKey) : null);
+            if (blob && !cancelled) {
+              objUrl = URL.createObjectURL(blob);
+              if (seriesKey) seriesBlobUrlCache.set(seriesKey, objUrl);
+            }
+          }
+          if (objUrl && !cancelled) {
             setAttachedVideoUrls((prev) => ({
               ...prev,
-              [proj.id]: objUrl,
+              [proj.id]: objUrl!,
             }));
             continue;
           }
@@ -328,19 +339,37 @@ export default function App() {
 
   const handleAttachLocalVideoFile = useCallback(
     (projectId: string, file: File) => {
-      const prevUrl = attachedVideoUrlsRef.current[projectId];
-      if (prevUrl && prevUrl.startsWith('blob:')) {
-        URL.revokeObjectURL(prevUrl);
-      }
       const nextUrl = URL.createObjectURL(file);
-      setAttachedVideoUrls((prev) => ({ ...prev, [projectId]: nextUrl }));
-      void saveUploadedVideoBlob(projectId, file);
 
       setUserProjects((prev) => {
-        const exists = prev.some((p) => p.id === projectId);
-        if (!exists) return prev;
+        const target = prev.find((p) => p.id === projectId);
+        if (!target) {
+          const prevUrl = attachedVideoUrlsRef.current[projectId];
+          if (prevUrl && prevUrl.startsWith('blob:')) {
+            URL.revokeObjectURL(prevUrl);
+          }
+          setAttachedVideoUrls((u) => ({ ...u, [projectId]: nextUrl }));
+          void saveUploadedVideoBlob(projectId, file);
+          return prev;
+        }
+
+        const seriesId = target.series?.seriesId;
+        const targetIds = seriesId
+          ? prev.filter((p) => p.series?.seriesId === seriesId).map((p) => p.id)
+          : [projectId];
+
+        setAttachedVideoUrls((u) => {
+          const copy = { ...u };
+          for (const tid of targetIds) {
+            copy[tid] = nextUrl;
+          }
+          return copy;
+        });
+
+        void saveUploadedVideoBlob(seriesId || projectId, file);
+
         const next = prev.map((p) =>
-          p.id === projectId
+          targetIds.includes(p.id)
             ? {
                 ...p,
                 hasUploadedVideo: true,
@@ -351,22 +380,19 @@ export default function App() {
             : p
         );
         saveUserProjectsToLocal(next);
-        const updatedProj = next.find((p) => p.id === projectId);
-        if (updatedProj) void persistUserProjectToServer(updatedProj);
+        const changed = next.filter((p) => targetIds.includes(p.id));
+        if (changed.length > 1) {
+          void persistUserProjectsBatchToServer(changed);
+        } else if (changed[0]) {
+          void persistUserProjectToServer(changed[0]);
+        }
         return next;
       });
     },
     []
   );
 
-  const handleUpdateProject = (updated: MovieRecapProject) => {
-    if (updated.sourceVideoUrl) {
-      setAttachedVideoUrls((prev) => ({
-        ...prev,
-        [updated.id]: updated.sourceVideoUrl!,
-      }));
-    }
-
+  const handleUpdateProject = useCallback((updated: MovieRecapProject) => {
     if (updated.isDemo) {
       // Promote modified demo copy into userProjects so edits persist cleanly
       const promoted: MovieRecapProject = {
@@ -374,6 +400,12 @@ export default function App() {
         id: `${updated.id}-copy-${Date.now()}`,
         isDemo: false,
       };
+      if (promoted.sourceVideoUrl) {
+        setAttachedVideoUrls((prev) => ({
+          ...prev,
+          [promoted.id]: promoted.sourceVideoUrl!,
+        }));
+      }
       setUserProjects((prev) => {
         const next = [promoted, ...prev];
         saveUserProjectsToLocal(next);
@@ -385,12 +417,79 @@ export default function App() {
     }
 
     setUserProjects((prev) => {
-      const next = prev.map((p) => (p.id === updated.id ? updated : p));
+      const seriesId = updated.series?.seriesId;
+      const next = prev.map((p) => {
+        if (p.id === updated.id) return updated;
+        if (seriesId && p.series?.seriesId === seriesId) {
+          return {
+            ...p,
+            series: updated.series,
+            ...(updated.sourceVideoUrl ? { sourceVideoUrl: updated.sourceVideoUrl } : {}),
+            ...(updated.sourceDownloadJobId
+              ? { sourceDownloadJobId: updated.sourceDownloadJobId }
+              : {}),
+            ...(updated.hasUploadedVideo ? { hasUploadedVideo: true } : {}),
+          };
+        }
+        return p;
+      });
+      saveUserProjectsToLocal(next);
+
+      if (seriesId) {
+        const siblings = next.filter((p) => p.series?.seriesId === seriesId);
+        if (updated.sourceVideoUrl) {
+          setAttachedVideoUrls((u) => {
+            const copy = { ...u };
+            for (const sib of siblings) {
+              copy[sib.id] = updated.sourceVideoUrl!;
+            }
+            return copy;
+          });
+        }
+        void persistUserProjectsBatchToServer(siblings);
+      } else {
+        if (updated.sourceVideoUrl) {
+          setAttachedVideoUrls((u) => ({
+            ...u,
+            [updated.id]: updated.sourceVideoUrl!,
+          }));
+        }
+        void persistUserProjectToServer(updated);
+      }
+      return next;
+    });
+  }, []);
+
+  const handleUpdateProjectsBatch = useCallback((updatedList: MovieRecapProject[]) => {
+    if (updatedList.length === 0) return;
+    const byId = new Map(updatedList.map((u) => [u.id, u]));
+    setUserProjects((prev) => {
+      const next = prev.map((p) => byId.get(p.id) || p);
       saveUserProjectsToLocal(next);
       return next;
     });
-    void persistUserProjectToServer(updated);
-  };
+    void persistUserProjectsBatchToServer(updatedList);
+  }, []);
+
+  const handleSelectStudioProject = useCallback((projectId: string, jumpSegmentId?: number) => {
+    setActiveProjectId(projectId);
+    setStudioJumpSegmentId(jumpSegmentId);
+    setUserProjects((prev) => {
+      const target = prev.find((p) => p.id === projectId);
+      const series = target?.series;
+      if (!series) return prev;
+      const activePart = series.parts.find((pt) => pt.projectId === projectId);
+      if (!activePart || series.lastOpenedPartIndex === activePart.index) {
+        return prev;
+      }
+      const nextSeries = { ...series, lastOpenedPartIndex: activePart.index };
+      const next = prev.map((p) =>
+        p.series?.seriesId === series.seriesId ? { ...p, series: nextSeries } : p
+      );
+      saveUserProjectsToLocal(next);
+      return next;
+    });
+  }, []);
 
   const handleCreateOrUpdateStoryProject = (
     storyProject: MovieRecapProject,
@@ -457,15 +556,66 @@ export default function App() {
     }
   };
 
+  const handleCreateSeriesProjects = (
+    projectsToCreate: MovieRecapProject[],
+    attachedVideoFile?: File,
+    options?: { autoStartRenderMp4?: boolean }
+  ) => {
+    if (projectsToCreate.length === 0) return;
+    const cleanProjects: MovieRecapProject[] = projectsToCreate.map((p) => ({
+      ...p,
+      isDemo: false,
+      hasUploadedVideo: Boolean(attachedVideoFile) || Boolean(p.sourceVideoUrl),
+    }));
+
+    const seriesKey = cleanProjects[0]?.series?.seriesId || cleanProjects[0].id;
+    if (attachedVideoFile) {
+      const objUrl = URL.createObjectURL(attachedVideoFile);
+      setAttachedVideoUrls((prev) => {
+        const copy = { ...prev };
+        for (const p of cleanProjects) {
+          copy[p.id] = objUrl;
+        }
+        return copy;
+      });
+      void saveUploadedVideoBlob(seriesKey, attachedVideoFile);
+    } else if (cleanProjects[0]?.sourceVideoUrl) {
+      const sharedUrl = cleanProjects[0].sourceVideoUrl!;
+      setAttachedVideoUrls((prev) => {
+        const copy = { ...prev };
+        for (const p of cleanProjects) {
+          copy[p.id] = sharedUrl;
+        }
+        return copy;
+      });
+    }
+
+    const incomingIds = new Set(cleanProjects.map((p) => p.id));
+    setUserProjects((prev) => {
+      const next = [...cleanProjects, ...prev.filter((p) => !incomingIds.has(p.id))];
+      saveUserProjectsToLocal(next);
+      return next;
+    });
+    void persistUserProjectsBatchToServer(cleanProjects);
+
+    const firstPart = cleanProjects[0];
+    setActiveProjectId(firstPart.id);
+    setStudioJumpSegmentId(undefined);
+    setActiveTab('studio');
+    if (options?.autoStartRenderMp4) {
+      setPendingAutoRenderProjectId(firstPart.id);
+    }
+  };
+
   const handleDeleteProject = (projectId: string) => {
     const existingUrl = attachedVideoUrlsRef.current[projectId];
     if (existingUrl) {
-      if (existingUrl.startsWith('blob:')) {
-        URL.revokeObjectURL(existingUrl);
-      }
       setAttachedVideoUrls((prev) => {
         const copy = { ...prev };
         delete copy[projectId];
+        if (existingUrl.startsWith('blob:') && !Object.values(copy).includes(existingUrl)) {
+          URL.revokeObjectURL(existingUrl);
+        }
         return copy;
       });
     }
@@ -474,6 +624,35 @@ export default function App() {
 
     setUserProjects((prev) => {
       const next = prev.filter((p) => p.id !== projectId);
+      saveUserProjectsToLocal(next);
+      return next;
+    });
+  };
+
+  const handleDeleteSeries = (seriesId: string) => {
+    const targetProjects = userProjects.filter((p) => p.series?.seriesId === seriesId);
+    const targetIds = new Set(targetProjects.map((p) => p.id));
+
+    setAttachedVideoUrls((prev) => {
+      const copy = { ...prev };
+      for (const tid of targetIds) {
+        const u = copy[tid];
+        delete copy[tid];
+        if (u && u.startsWith('blob:') && !Object.values(copy).includes(u)) {
+          URL.revokeObjectURL(u);
+        }
+      }
+      return copy;
+    });
+
+    void deleteUploadedVideoBlob(seriesId);
+    for (const tid of targetIds) {
+      void deleteUploadedVideoBlob(tid);
+      void deleteUserProjectFromServer(tid);
+    }
+
+    setUserProjects((prev) => {
+      const next = prev.filter((p) => !targetIds.has(p.id));
       saveUserProjectsToLocal(next);
       return next;
     });
@@ -1027,8 +1206,7 @@ export default function App() {
               onAttachLocalVideoFile={handleAttachLocalVideoFile}
               onSelectProjectForStudio={(projectId, jumpSegmentId) => {
                 const target = visibleProjects.find((p) => p.id === projectId);
-                setActiveProjectId(projectId);
-                setStudioJumpSegmentId(jumpSegmentId);
+                handleSelectStudioProject(projectId, jumpSegmentId);
                 setActiveTab(
                   target?.jobMode === 'story' && !jumpSegmentId ? 'story' : 'studio'
                 );
@@ -1041,6 +1219,7 @@ export default function App() {
               }}
               onUpdateProject={handleUpdateProject}
               onDeleteProject={handleDeleteProject}
+              onDeleteSeries={handleDeleteSeries}
               onOpenNewJobModal={openNewJobModal}
             />
           )}
@@ -1071,10 +1250,10 @@ export default function App() {
                 onClearAutoOpenRender={() => setPendingAutoRenderProjectId(null)}
                 onAttachLocalVideoFile={handleAttachLocalVideoFile}
                 onSelectProject={(id) => {
-                  setActiveProjectId(id);
-                  setStudioJumpSegmentId(undefined);
+                  handleSelectStudioProject(id);
                 }}
                 onUpdateProject={handleUpdateProject}
+                onUpdateProjectsBatch={handleUpdateProjectsBatch}
                 onOpenNewJobModal={() =>
                   openNewJobModal({ inputTab: 'link', jobMode: 'recap' })
                 }
@@ -1273,6 +1452,7 @@ export default function App() {
         initialJobMode={newJobModalConfig.jobMode}
         onClose={() => setNewJobModalConfig({ isOpen: false })}
         onCreateProject={handleCreateProject}
+        onCreateSeriesProjects={handleCreateSeriesProjects}
       />
 
       <GitHubSyncModal
