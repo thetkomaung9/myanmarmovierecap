@@ -543,6 +543,25 @@ export function estimateBurmeseTtsDuration(
  * - Frame counts are cumulative at 30 fps so hundreds of parts stay within
  *   0.5 frame (16.7ms) of the voice.
  */
+export function getProjectSyncWindow(project?: {
+  id: string;
+  series?: {
+    parts?: Array<{
+      projectId: string;
+      startSec: number;
+      endSec: number;
+    }>;
+  };
+} | null): { windowStartSec?: number; windowEndSec?: number } {
+  if (!project?.series?.parts?.length) return {};
+  const part = project.series.parts.find((p) => p.projectId === project.id);
+  if (!part) return {};
+  return {
+    windowStartSec: part.startSec,
+    windowEndSec: part.endSec,
+  };
+}
+
 export function recalculateSmartSyncUnits(
   units: AtomicSyncUnit[],
   options: {
@@ -553,6 +572,8 @@ export function recalculateSmartSyncUnits(
     shortPauses?: boolean; // default true
     smoothFreezeFallback?: boolean;
     recapMode?: boolean;
+    windowStartSec?: number;
+    windowEndSec?: number;
   } = {}
 ): AtomicSyncUnit[] {
   if (!units.length) return [];
@@ -566,6 +587,18 @@ export function recalculateSmartSyncUnits(
   const shortPauses = options.shortPauses ?? true;
   const smoothFreeze = options.smoothFreezeFallback ?? false;
 
+  const hasWindowStart =
+    typeof options.windowStartSec === 'number' &&
+    Number.isFinite(options.windowStartSec);
+  const windowStart = hasWindowStart ? Math.max(0, options.windowStartSec!) : 0;
+  const hasWindowEnd =
+    typeof options.windowEndSec === 'number' &&
+    Number.isFinite(options.windowEndSec) &&
+    options.windowEndSec! > 0;
+  const windowEnd = hasWindowEnd
+    ? Math.max(windowStart + 0.5, options.windowEndSec!)
+    : undefined;
+
   const sorted = [...units].sort((a, b) => a.start - b.start);
   const lastEnd = sorted[sorted.length - 1].end;
   const totalDuration = Math.max(options.totalVideoDuration || lastEnd + 0.8, lastEnd);
@@ -577,13 +610,34 @@ export function recalculateSmartSyncUnits(
     const prev = idx > 0 ? sorted[idx - 1] : null;
     const next = idx < sorted.length - 1 ? sorted[idx + 1] : null;
 
-    // V2 Full Coverage Midpoint boundary assignment
-    const videoStart = prev
-      ? Number(((prev.end + unit.start) / 2).toFixed(3))
-      : 0.0;
+    let videoStart: number;
+    if (recapMode) {
+      const midpoint = prev ? (prev.end + unit.start) / 2 : 0;
+      const clampedHead = prev
+        ? Math.max(windowStart, midpoint, unit.start - 1.5)
+        : Math.max(windowStart, unit.start - 1.5);
+      videoStart = Number(Math.max(0, clampedHead).toFixed(3));
+      if (windowEnd !== undefined && videoStart > windowEnd - 0.5) {
+        videoStart = Number(Math.max(windowStart, windowEnd - 0.5).toFixed(3));
+      }
+    } else {
+      // V2 Full Coverage Midpoint boundary assignment
+      videoStart = prev
+        ? Number(((prev.end + unit.start) / 2).toFixed(3))
+        : 0.0;
+    }
+
     let videoEnd = next
       ? Number(((unit.end + next.start) / 2).toFixed(3))
-      : Number(totalDuration.toFixed(3));
+      : Number(
+          (recapMode && windowEnd !== undefined
+            ? Math.min(totalDuration, windowEnd)
+            : totalDuration
+          ).toFixed(3)
+        );
+    if (recapMode && windowEnd !== undefined && videoEnd > windowEnd) {
+      videoEnd = Number(Math.max(videoStart + 0.1, windowEnd).toFixed(3));
+    }
 
     let windowDuration = Math.max(0.5, videoEnd - videoStart);
 
@@ -604,6 +658,9 @@ export function recalculateSmartSyncUnits(
       const targetWindow = Math.max(ttsDuration * 1.03, Math.min(windowDuration, unit.end - videoStart));
       if (targetWindow < windowDuration && targetWindow >= ttsDuration * 0.95) {
         videoEnd = Number((videoStart + targetWindow).toFixed(3));
+        if (windowEnd !== undefined && videoEnd > windowEnd) {
+          videoEnd = Number(windowEnd.toFixed(3));
+        }
         windowDuration = Math.max(0.5, videoEnd - videoStart);
       }
     }
@@ -708,6 +765,9 @@ export function mergeSegmentsForRecapWindowFit(
     shortPauses?: boolean;
     maxVideoSpeed?: number;
     maxVideoSlow?: number;
+    totalVideoDuration?: number;
+    windowStartSec?: number;
+    windowEndSec?: number;
   } = {}
 ): AtomicSyncUnit[] {
   if (units.length <= 1) {

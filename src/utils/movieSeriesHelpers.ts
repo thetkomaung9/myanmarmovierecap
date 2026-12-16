@@ -4,7 +4,13 @@ import {
   MovieSeriesPart,
   MovieSeriesPartStatus,
 } from '../data/recapCatalog';
-import { StoryContextMemory, mmNumber } from './smartSyncEngine';
+import {
+  StoryContextMemory,
+  getProjectSyncWindow,
+  mmNumber,
+} from './smartSyncEngine';
+
+export { getProjectSyncWindow };
 
 export function computeEqualPartRanges(
   totalSec: number,

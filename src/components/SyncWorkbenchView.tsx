@@ -13,6 +13,7 @@ import {
   buildSrtContent,
   findForeignScriptChars,
   formatTimestampMs,
+  getProjectSyncWindow,
   mergeSegmentsForRecapWindowFit,
   recalculateSmartSyncUnits,
 } from '../utils/smartSyncEngine';
@@ -66,6 +67,8 @@ export const SyncWorkbenchView: React.FC<SyncWorkbenchViewProps> = ({
       shortPauses: project.overlays.shortPauses,
       maxVideoSpeed: project.maxVideoSpeed,
       maxVideoSlow: project.maxVideoSlow,
+      recapMode: project.jobMode !== 'translate',
+      ...getProjectSyncWindow(project),
     });
     onUpdateProject({ ...project, units: recomputed });
   };
@@ -97,6 +100,8 @@ export const SyncWorkbenchView: React.FC<SyncWorkbenchViewProps> = ({
           shortPauses: project.overlays.shortPauses,
           maxVideoSpeed: project.maxVideoSpeed,
           maxVideoSlow: project.maxVideoSlow,
+          recapMode: project.jobMode !== 'translate',
+          ...getProjectSyncWindow(project),
         }),
       });
       setBannerMessage(
@@ -158,6 +163,8 @@ export const SyncWorkbenchView: React.FC<SyncWorkbenchViewProps> = ({
           shortPauses: project.overlays.shortPauses,
           maxVideoSpeed: project.maxVideoSpeed,
           maxVideoSlow: project.maxVideoSlow,
+          recapMode: project.jobMode !== 'translate',
+          ...getProjectSyncWindow(project),
         }),
       });
       setBannerMessage(
@@ -212,6 +219,7 @@ export const SyncWorkbenchView: React.FC<SyncWorkbenchViewProps> = ({
       }));
 
       const isRecap = project.jobMode !== 'translate';
+      const syncWin = getProjectSyncWindow(project);
       onUpdateProject({
         ...project,
         units: isRecap
@@ -220,12 +228,14 @@ export const SyncWorkbenchView: React.FC<SyncWorkbenchViewProps> = ({
               shortPauses: project.overlays.shortPauses,
               maxVideoSpeed: project.maxVideoSpeed,
               maxVideoSlow: project.maxVideoSlow,
+              ...syncWin,
             })
           : recalculateSmartSyncUnits(nextUnits, {
               edgeRatePercent: project.edgeRatePercent,
               shortPauses: project.overlays.shortPauses,
               maxVideoSpeed: project.maxVideoSpeed,
               maxVideoSlow: project.maxVideoSlow,
+              ...syncWin,
             }),
       });
       setBannerMessage(
@@ -276,6 +286,7 @@ export const SyncWorkbenchView: React.FC<SyncWorkbenchViewProps> = ({
             maxVideoSpeed: project.maxVideoSpeed,
             maxVideoSlow: project.maxVideoSlow,
             recapMode: project.jobMode !== 'translate',
+            ...getProjectSyncWindow(project),
           }),
         });
         setBannerMessage(
@@ -320,6 +331,8 @@ export const SyncWorkbenchView: React.FC<SyncWorkbenchViewProps> = ({
       shortPauses: project.overlays.shortPauses,
       maxVideoSpeed: project.maxVideoSpeed,
       maxVideoSlow: project.maxVideoSlow,
+      recapMode: project.jobMode !== 'translate',
+      ...getProjectSyncWindow(project),
     });
     onUpdateProject({ ...project, units: nextUnits });
   };

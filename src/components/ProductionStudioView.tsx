@@ -53,6 +53,7 @@ import {
   formatShortTime,
   formatTimestampMs,
   getOutputCanvasSize,
+  getProjectSyncWindow,
   mergeSegmentsForRecapWindowFit,
   mmNumber,
   recalculateSmartSyncUnits,
@@ -257,6 +258,7 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
       maxVideoSpeed: project.maxVideoSpeed,
       maxVideoSlow: project.maxVideoSlow,
       recapMode: isRecapMode,
+      ...getProjectSyncWindow(project),
     });
     onUpdateProject({
       ...project,
@@ -273,6 +275,7 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
       maxVideoSpeed: merged.maxVideoSpeed,
       maxVideoSlow: merged.maxVideoSlow,
       recapMode: merged.jobMode !== 'translate',
+      ...getProjectSyncWindow(merged),
     });
     onUpdateProject({
       ...merged,
@@ -446,18 +449,21 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
 
       // STEP 3: Recompute V2 Midpoint & 30fps Smart Sync Plan (merging narrow Recap windows to keep 0.95x-1.10x)
       setPipelineStepLabel('Step 3/3 · Computing timing');
+      const syncWin = getProjectSyncWindow(project);
       const syncedUnits = isRecapMode
         ? mergeSegmentsForRecapWindowFit(mergedUnits, {
             edgeRatePercent: project.edgeRatePercent,
             shortPauses: project.overlays.shortPauses,
             maxVideoSpeed: project.maxVideoSpeed,
             maxVideoSlow: project.maxVideoSlow,
+            ...syncWin,
           })
         : recalculateSmartSyncUnits(mergedUnits, {
             edgeRatePercent: project.edgeRatePercent,
             shortPauses: project.overlays.shortPauses,
             maxVideoSpeed: project.maxVideoSpeed,
             maxVideoSlow: project.maxVideoSlow,
+            ...syncWin,
           });
 
       onUpdateProject({
@@ -519,18 +525,21 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
           : u
       );
 
+      const syncWin = getProjectSyncWindow(project);
       const resynced = isRecapMode
         ? mergeSegmentsForRecapWindowFit(updatedUnits, {
             edgeRatePercent: project.edgeRatePercent,
             shortPauses: project.overlays.shortPauses,
             maxVideoSpeed: project.maxVideoSpeed,
             maxVideoSlow: project.maxVideoSlow,
+            ...syncWin,
           })
         : recalculateSmartSyncUnits(updatedUnits, {
             edgeRatePercent: project.edgeRatePercent,
             shortPauses: project.overlays.shortPauses,
             maxVideoSpeed: project.maxVideoSpeed,
             maxVideoSlow: project.maxVideoSlow,
+            ...syncWin,
           });
 
       onUpdateProject({
@@ -742,6 +751,7 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
                 shortPauses: workingProject.overlays.shortPauses,
                 maxVideoSpeed: 1.1,
                 maxVideoSlow: workingProject.maxVideoSlow,
+                ...getProjectSyncWindow(workingProject),
               }
             );
             workingProject = { ...workingProject, units: fitted };

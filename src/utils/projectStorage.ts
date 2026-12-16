@@ -1,4 +1,5 @@
 import { MovieRecapProject, StorySeriesMeta } from '../data/recapCatalog';
+import { getProjectSyncWindow, recalculateSmartSyncUnits } from './smartSyncEngine';
 
 const USER_PROJECTS_STORAGE_KEY = 'recapmm_user_projects_v1';
 const SHOW_DEMO_STORAGE_KEY = 'recapmm_show_demo_projects_v1';
@@ -53,13 +54,69 @@ export function saveShowDemoPreference(show: boolean): void {
   }
 }
 
+export function repairSeriesPartSyncWindows(
+  project: MovieRecapProject
+): MovieRecapProject {
+  if (
+    !project ||
+    !project.series ||
+    !Array.isArray(project.units) ||
+    project.units.length === 0
+  ) {
+    return project;
+  }
+
+  const win = getProjectSyncWindow(project);
+  if (
+    typeof win.windowStartSec !== 'number' ||
+    typeof win.windowEndSec !== 'number'
+  ) {
+    return project;
+  }
+
+  const isRecap = project.jobMode !== 'translate';
+  const startBound = win.windowStartSec;
+  const endBound = win.windowEndSec;
+
+  const needsRepair = project.units.some((u) => {
+    if (u.video_start < startBound - 0.001 || u.video_end > endBound + 0.001) {
+      return true;
+    }
+    if (isRecap && u.video_start < Math.max(startBound, u.start - 1.5) - 0.001) {
+      return true;
+    }
+    return false;
+  });
+
+  if (!needsRepair) {
+    return project;
+  }
+
+  const repairedUnits = recalculateSmartSyncUnits(project.units, {
+    edgeRatePercent: project.edgeRatePercent,
+    shortPauses: project.overlays?.shortPauses ?? true,
+    maxVideoSpeed: project.maxVideoSpeed,
+    maxVideoSlow: project.maxVideoSlow,
+    recapMode: isRecap,
+    windowStartSec: startBound,
+    windowEndSec: endBound,
+  });
+
+  return {
+    ...project,
+    units: repairedUnits,
+  };
+}
+
 export function loadUserProjectsFromLocal(): MovieRecapProject[] {
   try {
     const raw = window.localStorage.getItem(USER_PROJECTS_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
-      return parsed.filter((p) => p && typeof p.id === 'string' && !p.isDemo);
+      return parsed
+        .filter((p) => p && typeof p.id === 'string' && !p.isDemo)
+        .map(repairSeriesPartSyncWindows);
     }
   } catch {
     // Ignore storage parse error
@@ -101,9 +158,11 @@ export async function fetchUserProjectsFromServer(): Promise<MovieRecapProject[]
     if (!res.ok) return [];
     const data = await res.json();
     if (Array.isArray(data.projects)) {
-      return data.projects.filter(
-        (p: MovieRecapProject) => p && typeof p.id === 'string' && !p.isDemo
-      );
+      return data.projects
+        .filter(
+          (p: MovieRecapProject) => p && typeof p.id === 'string' && !p.isDemo
+        )
+        .map(repairSeriesPartSyncWindows);
     }
   } catch {
     // Offline or server unavailable

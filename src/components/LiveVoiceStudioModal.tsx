@@ -16,6 +16,7 @@ import {
 import { MovieRecapProject } from '../data/recapCatalog';
 import {
   formatShortTime,
+  getProjectSyncWindow,
   recalculateSmartSyncUnits,
 } from '../utils/smartSyncEngine';
 
@@ -505,6 +506,8 @@ export const LiveVoiceStudioModal: React.FC<LiveVoiceStudioModalProps> = ({
         shortPauses: project.overlays.shortPauses,
         maxVideoSpeed: project.maxVideoSpeed,
         maxVideoSlow: project.maxVideoSlow,
+        recapMode: project.jobMode !== 'translate',
+        ...getProjectSyncWindow(project),
       }),
     });
     setAppliedTurnId(turn.id);

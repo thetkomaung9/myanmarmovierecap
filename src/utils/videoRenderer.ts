@@ -13,6 +13,7 @@ import {
   buildSrtContent,
   formatShortTime,
   getOutputCanvasSize,
+  getProjectSyncWindow,
   mmNumber,
   recalculateSmartSyncUnits,
   sanitizeFileSlug,
@@ -349,6 +350,7 @@ export async function renderProjectToMp4(
       );
     }
 
+    const syncWin = getProjectSyncWindow(project);
     const updatedById = new Map(workingUnits.map((item) => [item.id, item]));
     const mergedProjectUnits = recalculateSmartSyncUnits(
       project.units.map((orig) => updatedById.get(orig.id) || orig),
@@ -358,6 +360,7 @@ export async function renderProjectToMp4(
         maxVideoSpeed: project.maxVideoSpeed,
         maxVideoSlow: project.maxVideoSlow,
         recapMode: isRecapMode,
+        ...syncWin,
       }
     );
 
@@ -390,6 +393,7 @@ export async function renderProjectToMp4(
       maxVideoSpeed: project.maxVideoSpeed,
       maxVideoSlow: project.maxVideoSlow,
       recapMode: isRecapMode,
+      ...syncWin,
     });
   }
 

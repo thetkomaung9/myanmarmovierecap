@@ -99,10 +99,9 @@ export async function synthesizeUnitTtsWithFitCheck(params: {
     onStatus,
   } = params;
 
-  const clipDurationSec = Math.max(
-    0.8,
-    (unit.video_end || unit.end) - (unit.video_start || unit.start)
-  );
+  const winEnd = Number.isFinite(unit.video_end) && unit.video_end > 0 ? unit.video_end : unit.end;
+  const winStart = Number.isFinite(unit.video_start) ? unit.video_start : unit.start;
+  const clipDurationSec = Math.max(0.8, winEnd - winStart);
   let currentText = (unit.translation || unit.source_text || '').trim();
   let shortenAttempts = 0;
 

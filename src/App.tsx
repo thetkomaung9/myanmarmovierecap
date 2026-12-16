@@ -29,6 +29,7 @@ import {
 import {
   buildSmartSyncPlanJson,
   buildSrtContent,
+  getProjectSyncWindow,
   recalculateSmartSyncUnits,
 } from './utils/smartSyncEngine';
 import {
@@ -694,6 +695,8 @@ export default function App() {
       shortPauses: proj.overlays.shortPauses,
       maxVideoSpeed: proj.maxVideoSpeed,
       maxVideoSlow: proj.maxVideoSlow,
+      recapMode: proj.jobMode !== 'translate',
+      ...getProjectSyncWindow(proj),
     });
 
     const smartSyncPlan = buildSmartSyncPlanJson(

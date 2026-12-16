@@ -50,7 +50,8 @@ interface RawVideoAnalysisResponse {
 function buildInitialUnitsFromAnalysis(
   segments: Array<{ id?: number; start?: number; end?: number; text?: string }>,
   edgeRatePercent: number,
-  maxVideoSlow: number
+  maxVideoSlow: number,
+  syncWindow?: { windowStartSec?: number; windowEndSec?: number }
 ): AtomicSyncUnit[] {
   const rawUnits: AtomicSyncUnit[] = [];
   let cursor = 0;
@@ -90,6 +91,7 @@ function buildInitialUnitsFromAnalysis(
     maxVideoSpeed: 1.1,
     maxVideoSlow,
     recapMode: true,
+    ...(syncWindow || {}),
   });
 }
 
@@ -246,7 +248,11 @@ export async function generateSeriesPartProject(
   let workingUnits = buildInitialUnitsFromAnalysis(
     rawSegments,
     targetProject.edgeRatePercent,
-    targetProject.maxVideoSlow
+    targetProject.maxVideoSlow,
+    {
+      windowStartSec: partRange.startSec,
+      windowEndSec: partRange.endSec,
+    }
   );
 
   if (workingUnits.length === 0) {
@@ -399,11 +405,17 @@ export async function generateSeriesPartProject(
     targetProject.ttsEngine = detectedEngine;
   }
 
+  const snappedParts = snapPartBoundary(series.parts, part.index, rawSegments);
+  const activeSnappedPart =
+    snappedParts.find((p) => p.index === part.index) || part;
+
   const syncedUnits = mergeSegmentsForRecapWindowFit(finalUnits, {
     edgeRatePercent: targetProject.edgeRatePercent,
     shortPauses: targetProject.overlays.shortPauses,
     maxVideoSpeed: 1.1,
     maxVideoSlow: targetProject.maxVideoSlow,
+    windowStartSec: activeSnappedPart.startSec,
+    windowEndSec: activeSnappedPart.endSec,
   });
 
   const totalRecapMinutes = Number(
@@ -419,13 +431,19 @@ export async function generateSeriesPartProject(
     syncedUnits[syncedUnits.length - 1]?.source_text ||
     '';
 
-  let nextSeries = updateSeriesPartStatus(series, part.index, {
-    status: 'ready',
-    partSummary,
-  });
+  let nextSeries = updateSeriesPartStatus(
+    {
+      ...series,
+      parts: snappedParts,
+    },
+    part.index,
+    {
+      status: 'ready',
+      partSummary,
+    }
+  );
   nextSeries = {
     ...nextSeries,
-    parts: snapPartBoundary(nextSeries.parts, part.index, rawSegments),
     ...(analysisData?.geminiFileUri
       ? { geminiFileUri: analysisData.geminiFileUri }
       : {}),

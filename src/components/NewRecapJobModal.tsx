@@ -375,7 +375,8 @@ function buildUnitsFromSegments(
   edgeRatePercent: number,
   maxVideoSpeed: number,
   maxVideoSlow: number,
-  recapMode = false
+  recapMode = false,
+  syncWindow?: { windowStartSec?: number; windowEndSec?: number }
 ): AtomicSyncUnit[] {
   const rawUnits: AtomicSyncUnit[] = [];
   let cursor = 0;
@@ -418,6 +419,7 @@ function buildUnitsFromSegments(
     maxVideoSpeed: recapMode ? 1.1 : maxVideoSpeed,
     maxVideoSlow,
     recapMode,
+    ...(syncWindow || {}),
   });
 }
 
@@ -1496,12 +1498,35 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
         if (!englishTitle.trim()) setEnglishTitle(resolvedTitleEn);
         if (!myanmarTitle.trim()) setMyanmarTitle(resolvedTitleMm);
 
+        const part1SyncWindow =
+          activePartCount > 1
+            ? (() => {
+                const totalSec =
+                  probedSourceDurationSec && probedSourceDurationSec > 0
+                    ? probedSourceDurationSec
+                    : Math.max(activePartCount * 60, Math.round(resolvedSourceMinutes * 60));
+                const initial = computeEqualPartRanges(totalSec, activePartCount).map(
+                  (r) => ({
+                    ...r,
+                    status: 'pending' as const,
+                    projectId: `tmp-${r.index}`,
+                  })
+                );
+                const snapped = snapPartBoundary(initial, 1, rawAnalysisSegments);
+                return {
+                  windowStartSec: snapped[0].startSec,
+                  windowEndSec: snapped[0].endSec,
+                };
+              })()
+            : undefined;
+
         workingUnits = buildUnitsFromSegments(
           rawAnalysisSegments,
           5,
           effectiveJobMode === 'recap' ? 1.1 : 1.25,
           1.35,
-          effectiveJobMode === 'recap'
+          effectiveJobMode === 'recap',
+          part1SyncWindow
         );
       } else if (inputTab === 'upload' && uploadedVideoFile) {
         attachedFileForStudio = uploadedVideoFile;
@@ -1603,12 +1628,35 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
         if (!englishTitle.trim()) setEnglishTitle(resolvedTitleEn);
         if (!myanmarTitle.trim()) setMyanmarTitle(resolvedTitleMm);
 
+        const part1SyncWindow =
+          activePartCount > 1
+            ? (() => {
+                const totalSec =
+                  probedSourceDurationSec && probedSourceDurationSec > 0
+                    ? probedSourceDurationSec
+                    : Math.max(activePartCount * 60, Math.round(resolvedSourceMinutes * 60));
+                const initial = computeEqualPartRanges(totalSec, activePartCount).map(
+                  (r) => ({
+                    ...r,
+                    status: 'pending' as const,
+                    projectId: `tmp-${r.index}`,
+                  })
+                );
+                const snapped = snapPartBoundary(initial, 1, rawAnalysisSegments);
+                return {
+                  windowStartSec: snapped[0].startSec,
+                  windowEndSec: snapped[0].endSec,
+                };
+              })()
+            : undefined;
+
         workingUnits = buildUnitsFromSegments(
           rawAnalysisSegments,
           5,
           effectiveJobMode === 'recap' ? 1.1 : 1.25,
           1.35,
-          effectiveJobMode === 'recap'
+          effectiveJobMode === 'recap',
+          part1SyncWindow
         );
       } else {
         setStepState('fetching', 'done');
@@ -1822,6 +1870,37 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
 
       // STEP 6: RECOMPUTE 30FPS SMART SYNC (0.95x-1.10x IN RECAP MODE) & READY
       currentStep = 'ready';
+      const actualTotalSecForSeries =
+        activePartCount > 1
+          ? probedSourceDurationSec && probedSourceDurationSec > 0
+            ? probedSourceDurationSec
+            : Math.max(activePartCount * 60, Math.round(resolvedSourceMinutes * 60))
+          : 0;
+      const seriesIdForParts = activePartCount > 1 ? `series-${Date.now()}` : '';
+      const preSnappedSeriesParts: MovieSeriesPart[] =
+        activePartCount > 1
+          ? snapPartBoundary(
+              computeEqualPartRanges(actualTotalSecForSeries, activePartCount).map(
+                (r) => ({
+                  index: r.index,
+                  startSec: r.startSec,
+                  endSec: r.endSec,
+                  status: (r.index === 1 ? 'ready' : 'pending') as MovieSeriesPart['status'],
+                  projectId: `${seriesIdForParts}-part-${r.index}`,
+                })
+              ),
+              1,
+              rawAnalysisSegments
+            )
+          : [];
+      const part1Step6Window =
+        preSnappedSeriesParts.length > 0
+          ? {
+              windowStartSec: preSnappedSeriesParts[0].startSec,
+              windowEndSec: preSnappedSeriesParts[0].endSec,
+            }
+          : {};
+
       const maxSpeedCap = effectiveJobMode === 'recap' ? 1.1 : 1.25;
       const syncedUnits =
         effectiveJobMode === 'recap'
@@ -1830,12 +1909,14 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
               shortPauses: true,
               maxVideoSpeed: maxSpeedCap,
               maxVideoSlow: 1.35,
+              ...part1Step6Window,
             })
           : recalculateSmartSyncUnits(finalUnits, {
               edgeRatePercent: 5,
               shortPauses: true,
               maxVideoSpeed: maxSpeedCap,
               maxVideoSlow: 1.35,
+              ...part1Step6Window,
             });
 
       const totalRecapMinutes = Number(
@@ -1848,34 +1929,18 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
       const hasServerVideo = Boolean(downloadOutcome?.videoUrl);
 
       if (activePartCount > 1) {
-        const actualTotalSec =
-          probedSourceDurationSec && probedSourceDurationSec > 0
-            ? probedSourceDurationSec
-            : Math.max(activePartCount * 60, Math.round(resolvedSourceMinutes * 60));
-        const equalRanges = computeEqualPartRanges(actualTotalSec, activePartCount);
-        const seriesId = `series-${Date.now()}`;
-
-        const initialParts: MovieSeriesPart[] = equalRanges.map((r) => ({
-          index: r.index,
-          startSec: r.startSec,
-          endSec: r.endSec,
-          status: r.index === 1 ? 'ready' : 'pending',
-          projectId: `${seriesId}-part-${r.index}`,
-          ...(r.index === 1
+        const seriesId = seriesIdForParts;
+        const snappedParts: MovieSeriesPart[] = preSnappedSeriesParts.map((p) =>
+          p.index === 1
             ? {
+                ...p,
                 partSummary:
                   part1SummaryFromAnalysis ||
                   resolvedLoglineEn ||
                   syncedUnits[syncedUnits.length - 1]?.source_text ||
                   '',
               }
-            : {}),
-        }));
-
-        const snappedParts = snapPartBoundary(
-          initialParts,
-          1,
-          rawAnalysisSegments
+            : p
         );
 
         const seriesMeta: MovieSeriesMeta = {
