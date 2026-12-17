@@ -108,15 +108,83 @@ export function repairSeriesPartSyncWindows(
   };
 }
 
+export function recoverStuckAnalyzingParts(
+  projects: MovieRecapProject[]
+): MovieRecapProject[] {
+  if (!Array.isArray(projects) || projects.length === 0) {
+    return projects;
+  }
+
+  const projectsById = new Map<string, MovieRecapProject>();
+  for (const project of projects) {
+    if (project && typeof project.id === 'string') {
+      projectsById.set(project.id, project);
+    }
+  }
+
+  return projects.map((project) => {
+    if (!project.series || !Array.isArray(project.series.parts)) {
+      return project;
+    }
+
+    const needsRecovery = project.series.parts.some(
+      (part) => part.status === 'analyzing' || part.previousStatus !== undefined
+    );
+    if (!needsRecovery) {
+      return project;
+    }
+
+    const recoveredParts = project.series.parts.map((part) => {
+      if (part.status !== 'analyzing') {
+        if (part.previousStatus === undefined) {
+          return part;
+        }
+        return {
+          ...part,
+          previousStatus: undefined,
+        };
+      }
+
+      const partProject = projectsById.get(part.projectId);
+      const hasGeneratedUnits = Boolean(
+        partProject && Array.isArray(partProject.units) && partProject.units.length > 0
+      );
+      const fallbackStatus =
+        part.previousStatus === 'ready' ||
+        part.previousStatus === 'rendered' ||
+        part.previousStatus === 'pending'
+          ? part.previousStatus
+          : hasGeneratedUnits
+          ? 'ready'
+          : 'pending';
+
+      return {
+        ...part,
+        status: fallbackStatus,
+        previousStatus: undefined,
+      };
+    });
+
+    return {
+      ...project,
+      series: {
+        ...project.series,
+        parts: recoveredParts,
+      },
+    };
+  });
+}
+
 export function loadUserProjectsFromLocal(): MovieRecapProject[] {
   try {
     const raw = window.localStorage.getItem(USER_PROJECTS_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
-      return parsed
+      const normalized = parsed
         .filter((p) => p && typeof p.id === 'string' && !p.isDemo)
         .map(repairSeriesPartSyncWindows);
+      return recoverStuckAnalyzingParts(normalized);
     }
   } catch {
     // Ignore storage parse error
@@ -158,11 +226,12 @@ export async function fetchUserProjectsFromServer(): Promise<MovieRecapProject[]
     if (!res.ok) return [];
     const data = await res.json();
     if (Array.isArray(data.projects)) {
-      return data.projects
+      const normalized = data.projects
         .filter(
           (p: MovieRecapProject) => p && typeof p.id === 'string' && !p.isDemo
         )
         .map(repairSeriesPartSyncWindows);
+      return recoverStuckAnalyzingParts(normalized);
     }
   } catch {
     // Offline or server unavailable

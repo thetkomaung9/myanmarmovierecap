@@ -1058,6 +1058,8 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
       let rawAnalysisSegments: Array<{ id?: number; start?: number; end?: number; text?: string }> =
         [];
       let part1SummaryFromAnalysis = '';
+      let part1ModelUsed: string | undefined;
+      let part1UsedFallback = false;
       let geminiFileUri: string | undefined;
       let geminiFileMimeType: string | undefined;
       let attachedFileForStudio: File | undefined = undefined;
@@ -1439,6 +1441,8 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
           loglineEn?: string;
           loglineMm?: string;
           partSummary?: string;
+          model?: string;
+          usedFallbackModel?: boolean;
           segments?: Array<{ id?: number; start?: number; end?: number; text?: string }>;
         }>(
           '/api/recap/analyze-youtube',
@@ -1458,11 +1462,15 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                 : {}),
             }),
           },
-          (msg) => {
+          (msg, evt) => {
             window.clearTimeout(timer);
             setStepState('fetching', 'done');
             setStepState('transcribing', 'active');
             currentStep = 'transcribing';
+            if (evt.stage === 'model_fallback' && evt.model) {
+              part1ModelUsed = evt.model;
+              part1UsedFallback = true;
+            }
             setProgressDetail(msg);
           }
         );
@@ -1492,6 +1500,10 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
         resolvedLoglineEn = data.loglineEn || '';
         resolvedLoglineMm = data.loglineMm || '';
         part1SummaryFromAnalysis = data.partSummary || '';
+        if (data.model) part1ModelUsed = data.model;
+        if (typeof data.usedFallbackModel === 'boolean') {
+          part1UsedFallback = data.usedFallbackModel;
+        }
         rawAnalysisSegments = data.segments || [];
 
         // Auto-fill form inputs so user immediately sees detected titles
@@ -1574,6 +1586,8 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
           loglineEn?: string;
           loglineMm?: string;
           partSummary?: string;
+          model?: string;
+          usedFallbackModel?: boolean;
           geminiFileUri?: string;
           geminiFileMimeType?: string;
           segments?: Array<{ id?: number; start?: number; end?: number; text?: string }>;
@@ -1584,11 +1598,15 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
             headers: uploadHeaders,
             body: uploadedVideoFile,
           },
-          (msg) => {
+          (msg, evt) => {
             window.clearTimeout(waitTimer);
             setStepState('fetching', 'done');
             setStepState('transcribing', 'active');
             currentStep = 'transcribing';
+            if (evt.stage === 'model_fallback' && evt.model) {
+              part1ModelUsed = evt.model;
+              part1UsedFallback = true;
+            }
             setProgressDetail(msg);
           }
         );
@@ -1621,6 +1639,10 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
         resolvedLoglineEn = data.loglineEn || '';
         resolvedLoglineMm = data.loglineMm || '';
         part1SummaryFromAnalysis = data.partSummary || '';
+        if (data.model) part1ModelUsed = data.model;
+        if (typeof data.usedFallbackModel === 'boolean') {
+          part1UsedFallback = data.usedFallbackModel;
+        }
         geminiFileUri = data.geminiFileUri;
         geminiFileMimeType = data.geminiFileMimeType;
         rawAnalysisSegments = data.segments || [];
@@ -1939,6 +1961,8 @@ export const NewRecapJobModal: React.FC<NewRecapJobModalProps> = ({
                   resolvedLoglineEn ||
                   syncedUnits[syncedUnits.length - 1]?.source_text ||
                   '',
+                model: part1ModelUsed || 'gemini-4-hydrogen',
+                usedFallbackModel: part1UsedFallback,
               }
             : p
         );

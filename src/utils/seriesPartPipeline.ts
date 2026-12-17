@@ -27,6 +27,7 @@ export interface GenerateSeriesPartOptions {
   part: MovieSeriesPart;
   onStatus?: (message: string) => void;
   shouldCancel?: () => boolean;
+  signal?: AbortSignal;
 }
 
 export interface GenerateSeriesPartResult {
@@ -42,6 +43,8 @@ interface RawVideoAnalysisResponse {
   loglineEn?: string;
   loglineMm?: string;
   partSummary?: string;
+  model?: string;
+  usedFallbackModel?: boolean;
   geminiFileUri?: string;
   geminiFileMimeType?: string;
   segments?: Array<{ id?: number; start?: number; end?: number; text?: string }>;
@@ -111,11 +114,20 @@ function isFileUriExpiredError(err: unknown): boolean {
 export async function generateSeriesPartProject(
   options: GenerateSeriesPartOptions
 ): Promise<GenerateSeriesPartResult> {
-  const { targetProject, allProjects, part, onStatus, shouldCancel } = options;
+  const { targetProject, allProjects, part, onStatus, shouldCancel, signal } =
+    options;
   const series = targetProject.series;
   if (!series) {
     throw new Error('Project is not part of a movie series.');
   }
+
+  const throwIfCancelled = () => {
+    if (signal?.aborted || shouldCancel?.()) {
+      throw new DOMException('Cancelled', 'AbortError');
+    }
+  };
+
+  throwIfCancelled();
 
   const desiredMinutes = Math.max(
     1,
@@ -138,6 +150,7 @@ export async function generateSeriesPartProject(
   };
 
   let analysisData: RawVideoAnalysisResponse | null = null;
+  let fallbackModelFromProgress: string | undefined;
 
   if (targetProject.sourceYoutubeUrl) {
     onStatus?.(
@@ -148,6 +161,7 @@ export async function generateSeriesPartProject(
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal,
         body: JSON.stringify({
           youtubeUrl: targetProject.sourceYoutubeUrl,
           mode: 'recap',
@@ -158,7 +172,12 @@ export async function generateSeriesPartProject(
           previousPartsSummary,
         }),
       },
-      (msg) => onStatus?.(`Part ${part.index}: ${msg}`)
+      (msg, evt) => {
+        if (evt.stage === 'model_fallback' && evt.model) {
+          fallbackModelFromProgress = evt.model;
+        }
+        onStatus?.(`Part ${part.index}: ${msg}`);
+      }
     );
   } else {
     const knownDurationSec =
@@ -176,6 +195,7 @@ export async function generateSeriesPartProject(
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
+            signal,
             body: JSON.stringify({
               fileUri: series.geminiFileUri,
               mimeType: series.geminiFileMimeType || 'video/mp4',
@@ -189,9 +209,15 @@ export async function generateSeriesPartProject(
               previousPartsSummary,
             }),
           },
-          (msg) => onStatus?.(`Part ${part.index}: ${msg}`)
+          (msg, evt) => {
+            if (evt.stage === 'model_fallback' && evt.model) {
+              fallbackModelFromProgress = evt.model;
+            }
+            onStatus?.(`Part ${part.index}: ${msg}`);
+          }
         );
       } catch (reuseErr) {
+        throwIfCancelled();
         if (!isFileUriExpiredError(reuseErr)) {
           throw reuseErr;
         }
@@ -199,6 +225,7 @@ export async function generateSeriesPartProject(
     }
 
     if (!analysisData) {
+      throwIfCancelled();
       const localBlob =
         (await loadUploadedVideoBlob(series.seriesId)) ||
         (await loadUploadedVideoBlob(targetProject.id));
@@ -233,16 +260,20 @@ export async function generateSeriesPartProject(
         {
           method: 'POST',
           headers: uploadHeaders,
+          signal,
           body: localBlob,
         },
-        (msg) => onStatus?.(`Part ${part.index}: ${msg}`)
+        (msg, evt) => {
+          if (evt.stage === 'model_fallback' && evt.model) {
+            fallbackModelFromProgress = evt.model;
+          }
+          onStatus?.(`Part ${part.index}: ${msg}`);
+        }
       );
     }
   }
 
-  if (shouldCancel?.()) {
-    throw new Error('Cancelled');
-  }
+  throwIfCancelled();
 
   const rawSegments = analysisData?.segments || [];
   let workingUnits = buildInitialUnitsFromAnalysis(
@@ -277,9 +308,7 @@ export async function generateSeriesPartProject(
     resolvedSourceMinutes
   );
 
-  if (shouldCancel?.()) {
-    throw new Error('Cancelled');
-  }
+  throwIfCancelled();
 
   onStatus?.(
     `Part ${part.index}/${series.partCount}: Updating Story Context Memory...`
@@ -290,6 +319,7 @@ export async function generateSeriesPartProject(
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      signal,
       body: JSON.stringify({
         movieTitle: series.title || targetProject.englishTitle,
         units: workingUnits.slice(0, 80),
@@ -302,9 +332,7 @@ export async function generateSeriesPartProject(
     finalMemory = ctxData.memory;
   }
 
-  if (shouldCancel?.()) {
-    throw new Error('Cancelled');
-  }
+  throwIfCancelled();
 
   onStatus?.(
     `Part ${part.index}/${series.partCount}: Writing Burmese recap narration...`
@@ -312,9 +340,7 @@ export async function generateSeriesPartProject(
   const translatedMap = new Map<number, string>();
   const batchSize = 35;
   for (let i = 0; i < workingUnits.length; i += batchSize) {
-    if (shouldCancel?.()) {
-      throw new Error('Cancelled');
-    }
+    throwIfCancelled();
     const batch = workingUnits.slice(i, i + batchSize);
     const trData = await fetchWithProgress<{
       items?: Array<{ id: number; translation: string }>;
@@ -323,6 +349,7 @@ export async function generateSeriesPartProject(
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal,
         body: JSON.stringify({
           current: batch,
           storyContext: finalMemory,
@@ -346,6 +373,7 @@ export async function generateSeriesPartProject(
     auditStatus: 'VERIFIED',
   }));
 
+  let resolvedTtsEngine = targetProject.ttsEngine;
   if (targetProject.autoDubbing !== false) {
     const ttsSubset = finalUnits.slice(0, 16);
     const fitMap = new Map<
@@ -359,12 +387,9 @@ export async function generateSeriesPartProject(
         fitStatus: 'OK' | 'LONG';
       }
     >();
-    let detectedEngine = targetProject.ttsEngine;
 
     for (let idx = 0; idx < ttsSubset.length; idx++) {
-      if (shouldCancel?.()) {
-        throw new Error('Cancelled');
-      }
+      throwIfCancelled();
       const unit = ttsSubset[idx];
       onStatus?.(
         `Part ${part.index}/${series.partCount}: Synthesizing Burmese voice (${idx + 1}/${ttsSubset.length})...`
@@ -376,13 +401,21 @@ export async function generateSeriesPartProject(
           shortPauses: targetProject.overlays.shortPauses,
           edgeRatePercent: targetProject.edgeRatePercent,
           storyContext: finalMemory,
+          signal,
           onStatus: (msg) => onStatus?.(`Part ${part.index}: ${msg}`),
         });
-        if (fitRes.engine) detectedEngine = fitRes.engine;
+        if (fitRes.engine) resolvedTtsEngine = fitRes.engine;
         if (fitRes.audioDataUrl) {
           fitMap.set(unit.id, fitRes);
         }
-      } catch {
+      } catch (ttsErr) {
+        throwIfCancelled();
+        if (
+          ttsErr instanceof DOMException &&
+          ttsErr.name === 'AbortError'
+        ) {
+          throw ttsErr;
+        }
         // Keep text ready if individual line TTS fails transiently
       }
     }
@@ -401,9 +434,9 @@ export async function generateSeriesPartProject(
           }
         : u;
     });
-
-    targetProject.ttsEngine = detectedEngine;
   }
+
+  throwIfCancelled();
 
   const snappedParts = snapPartBoundary(series.parts, part.index, rawSegments);
   const activeSnappedPart =
@@ -431,6 +464,17 @@ export async function generateSeriesPartProject(
     syncedUnits[syncedUnits.length - 1]?.source_text ||
     '';
 
+  const resolvedModel =
+    analysisData?.model || fallbackModelFromProgress || 'gemini-4-hydrogen';
+  const resolvedUsedFallback =
+    typeof analysisData?.usedFallbackModel === 'boolean'
+      ? analysisData.usedFallbackModel
+      : Boolean(
+          fallbackModelFromProgress ||
+            (resolvedModel.toLowerCase().includes('flash') &&
+              !resolvedModel.toLowerCase().includes('hydrogen'))
+        );
+
   let nextSeries = updateSeriesPartStatus(
     {
       ...series,
@@ -440,6 +484,9 @@ export async function generateSeriesPartProject(
     {
       status: 'ready',
       partSummary,
+      model: resolvedModel,
+      usedFallbackModel: resolvedUsedFallback,
+      previousStatus: undefined,
     }
   );
   nextSeries = {
@@ -454,6 +501,7 @@ export async function generateSeriesPartProject(
 
   const updatedPartProject: MovieRecapProject = {
     ...targetProject,
+    ttsEngine: resolvedTtsEngine,
     sourceDurationMinutes: resolvedSourceMinutes,
     recapDurationMinutes: totalRecapMinutes,
     targetRecapMinutes: effectiveTargetMinutes,

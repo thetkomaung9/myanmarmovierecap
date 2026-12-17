@@ -75,6 +75,44 @@ function getProjectStatus(project: MovieRecapProject): {
   return { tone: 'success', label: 'Saved' };
 }
 
+function getTitleInitials(title: string): string {
+  const clean = title.trim();
+  if (!clean) return 'MV';
+
+  const SegmenterCtor = (
+    Intl as unknown as {
+      Segmenter?: new (
+        locale: string,
+        options: { granularity: 'grapheme' }
+      ) => { segment: (input: string) => Iterable<{ segment: string }> };
+    }
+  ).Segmenter;
+
+  const firstGrapheme = (word: string): string => {
+    if (SegmenterCtor) {
+      const iter = new SegmenterCtor('en', { granularity: 'grapheme' }).segment(word);
+      const first = iter[Symbol.iterator]().next();
+      if (!first.done && first.value?.segment) {
+        return first.value.segment;
+      }
+    }
+    return Array.from(word)[0] || '';
+  };
+
+  const words = clean.split(/[\s\-_.:/]+/).filter(Boolean);
+  if (words.length >= 2) {
+    return `${firstGrapheme(words[0])}${firstGrapheme(words[1])}`.toUpperCase();
+  }
+  if (SegmenterCtor) {
+    const graphemes = Array.from(
+      new SegmenterCtor('en', { granularity: 'grapheme' }).segment(clean),
+      (s) => s.segment
+    );
+    return graphemes.slice(0, 2).join('').toUpperCase();
+  }
+  return Array.from(clean).slice(0, 2).join('').toUpperCase();
+}
+
 export const CatalogDiscoveryView: React.FC<CatalogDiscoveryViewProps> = ({
   projects,
   activeProjectId,
@@ -445,7 +483,8 @@ export const CatalogDiscoveryView: React.FC<CatalogDiscoveryViewProps> = ({
                 {/* 16:9 Thumbnail Left (duration timecode overlay bottom-right) */}
                 <div className="w-full lg:w-[400px] xl:w-[440px] shrink-0">
                   <div className="relative aspect-video rounded-[6px] overflow-hidden border border-[#2C2F34] bg-[#0F1012]">
-                    {!imageErrors[spotlightProject.id] ? (
+                    {Boolean(spotlightProject.thumbnailUrl && spotlightProject.thumbnailUrl.trim()) &&
+                    !imageErrors[spotlightProject.id] ? (
                       <img
                         src={spotlightProject.thumbnailUrl}
                         alt={spotlightProject.englishTitle}
@@ -461,9 +500,16 @@ export const CatalogDiscoveryView: React.FC<CatalogDiscoveryViewProps> = ({
                         }`}
                       />
                     ) : (
-                      <div className="w-full h-full flex flex-col items-center justify-center bg-[#1F2125] p-4 text-center">
-                        <Film className="w-8 h-8 text-[#6B7079] mb-1.5" strokeWidth={1.75} />
-                        <span className="text-[12px] text-[#9A9EA6] truncate max-w-full">
+                      <div className="w-full h-full flex flex-col items-center justify-center bg-[#1F2125] p-4 text-center gap-1.5">
+                        <div className="flex items-center gap-2 text-[#9A9EA6]">
+                          <Film className="w-7 h-7 text-[#6B7079]" strokeWidth={1.75} />
+                          <span className="text-[18px] font-semibold tracking-wider text-[#9A9EA6] font-myanmar">
+                            {getTitleInitials(
+                              spotlightProject.englishTitle || spotlightProject.myanmarTitle
+                            )}
+                          </span>
+                        </div>
+                        <span className="text-[12px] text-[#6B7079] truncate max-w-full">
                           {spotlightProject.englishTitle}
                         </span>
                       </div>
@@ -908,7 +954,8 @@ export const CatalogDiscoveryView: React.FC<CatalogDiscoveryViewProps> = ({
                             }}
                             className="relative aspect-video bg-[#0F1012] overflow-hidden cursor-pointer"
                           >
-                            {!imageErrors[project.id] ? (
+                            {Boolean(project.thumbnailUrl && project.thumbnailUrl.trim()) &&
+                            !imageErrors[project.id] ? (
                               <img
                                 src={project.thumbnailUrl}
                                 alt={displayTitle}
@@ -922,8 +969,11 @@ export const CatalogDiscoveryView: React.FC<CatalogDiscoveryViewProps> = ({
                                 className="w-full h-full object-cover"
                               />
                             ) : (
-                              <div className="w-full h-full flex items-center justify-center bg-[#1F2125]">
+                              <div className="w-full h-full flex flex-col items-center justify-center bg-[#1F2125] gap-1 px-3">
                                 <Film className="w-6 h-6 text-[#6B7079]" strokeWidth={1.75} />
+                                <span className="text-[13px] font-semibold tracking-wider text-[#9A9EA6] font-myanmar">
+                                  {getTitleInitials(displayTitle || project.myanmarTitle)}
+                                </span>
                               </div>
                             )}
 

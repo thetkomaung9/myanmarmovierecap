@@ -1493,6 +1493,7 @@ For each shot, provide:
             ? previousPartsSummary
             : undefined,
         onProgress: responder.onProgress,
+        signal: responder.signal,
       });
 
       const segments = parsed.segments || [];
@@ -1683,6 +1684,7 @@ For each shot, provide:
         partCount,
         previousPartsSummary,
         onProgress: responder.onProgress,
+        signal: responder.signal,
       });
 
       const segments = parsed.segments || [];
@@ -1780,6 +1782,7 @@ For each shot, provide:
             ? previousPartsSummary
             : undefined,
         onProgress: responder.onProgress,
+        signal: responder.signal,
       });
 
       const segments = parsed.segments || [];

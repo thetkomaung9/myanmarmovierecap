@@ -88,6 +88,7 @@ export async function synthesizeUnitTtsWithFitCheck(params: {
   storyContext?: StoryContextMemory;
   skipAiShorten?: boolean;
   onStatus?: (message: string) => void;
+  signal?: AbortSignal;
 }): Promise<TtsFitResult> {
   const {
     unit,
@@ -97,6 +98,7 @@ export async function synthesizeUnitTtsWithFitCheck(params: {
     storyContext,
     skipAiShorten = false,
     onStatus,
+    signal,
   } = params;
 
   const winEnd = Number.isFinite(unit.video_end) && unit.video_end > 0 ? unit.video_end : unit.end;
@@ -118,6 +120,7 @@ export async function synthesizeUnitTtsWithFitCheck(params: {
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal,
         body: JSON.stringify({
           text: textToSpeak,
           voicePersona,
@@ -169,6 +172,7 @@ export async function synthesizeUnitTtsWithFitCheck(params: {
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal,
           body: JSON.stringify({
             sourceText: unit.source_text,
             currentBurmese: currentText,

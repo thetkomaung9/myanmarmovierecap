@@ -387,14 +387,39 @@ function sumLedger(entries: TokenLedgerEntry[]): number {
   return total;
 }
 
+function createAbortError(message = "Request cancelled"): Error {
+  const err = new Error(message);
+  err.name = "AbortError";
+  return err;
+}
+
+function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(createAbortError());
+  }
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(createAbortError());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 async function waitWithCountdown(
   waitSec: number,
   model: string,
   stage: string,
-  onProgress?: ProgressCallback
+  onProgress?: ProgressCallback,
+  signal?: AbortSignal
 ): Promise<void> {
   const totalSec = Math.max(1, Math.ceil(waitSec));
   for (let remaining = totalSec; remaining > 0; remaining -= 2) {
+    if (signal?.aborted) throw createAbortError();
     onProgress?.({
       stage,
       waitSec: remaining,
@@ -402,7 +427,7 @@ async function waitWithCountdown(
       message: buildFreeTierWaitMessage(remaining),
     });
     const sleepSec = Math.min(2, remaining);
-    await new Promise((r) => setTimeout(r, sleepSec * 1000));
+    await sleepAbortable(sleepSec * 1000, signal);
   }
 }
 
@@ -485,6 +510,7 @@ export interface GeminiCallOptions<T> {
   estimatedInputTokens?: number;
   max429Retries?: number;
   onProgress?: ProgressCallback;
+  signal?: AbortSignal;
   invoke: (activeModel: string) => Promise<T>;
   extractPromptTokenCount?: (res: T) => number | undefined;
 }
@@ -507,6 +533,7 @@ export async function callGeminiWithQuota<T>(
     estimatedInputTokens = 1200,
     max429Retries = FREE_TIER_LIMITS.MAX_429_RETRIES,
     onProgress,
+    signal,
     invoke,
     extractPromptTokenCount,
   } = options;
@@ -527,12 +554,18 @@ export async function callGeminiWithQuota<T>(
   let lastError: unknown;
 
   while (true) {
+    if (signal?.aborted) {
+      throw createAbortError();
+    }
     try {
       const result = await runSerializedUnderModelTpmLimiter(
         activeModel,
         estimatedInputTokens,
         onProgress,
         async (recordActualTokens) => {
+          if (signal?.aborted) {
+            throw createAbortError();
+          }
           const res = await invoke(activeModel);
           const actual =
             extractPromptTokenCount?.(res) ??
@@ -545,6 +578,10 @@ export async function callGeminiWithQuota<T>(
       return result;
     } catch (err: unknown) {
       lastError = err;
+
+      if (signal?.aborted) {
+        throw createAbortError();
+      }
 
       if (err instanceof DailyQuotaExhaustedError) {
         throw err;
@@ -597,7 +634,7 @@ export async function callGeminiWithQuota<T>(
         console.warn(
           `[${contextLabel}] 429 RESOURCE_EXHAUSTED on ${activeModel} (attempt ${retries429}/${max429Retries}). Waiting ${waitSec}s before retry.`
         );
-        await waitWithCountdown(waitSec, activeModel, "waiting_quota", onProgress);
+        await waitWithCountdown(waitSec, activeModel, "waiting_quota", onProgress, signal);
         continue;
       }
 
@@ -628,7 +665,7 @@ export async function callGeminiWithQuota<T>(
             model: activeModel,
             message: `Temporary AI server busy — retrying automatically in ${waitSec}s... (AI ဆာဗာ ခဏအလုပ်များနေပါသည် — ${toBurmeseDigits(waitSec)} စက္ကန့်အကြာ ပြန်ကြိုးစားပါမည်)`,
           });
-          await new Promise((r) => setTimeout(r, delayMs));
+          await sleepAbortable(delayMs, signal);
           continue;
         }
 
@@ -678,7 +715,7 @@ export async function callGeminiWithQuota<T>(
             model: activeModel,
             message: `Temporary AI server busy — retrying automatically in ${waitSec}s... (AI ဆာဗာ ခဏအလုပ်များနေပါသည် — ${toBurmeseDigits(waitSec)} စက္ကန့်အကြာ ပြန်ကြိုးစားပါမည်)`,
           });
-          await new Promise((r) => setTimeout(r, delayMs));
+          await sleepAbortable(delayMs, signal);
           continue;
         }
 
@@ -710,7 +747,7 @@ export async function callGeminiWithQuota<T>(
           model: activeModel,
           message: `Temporary AI server busy — retrying automatically in ${waitSec}s... (AI ဆာဗာ ခဏအလုပ်များနေပါသည် — ${toBurmeseDigits(waitSec)} စက္ကန့်အကြာ ပြန်ကြိုးစားပါမည်)`,
         });
-        await new Promise((r) => setTimeout(r, delayMs));
+        await sleepAbortable(delayMs, signal);
         continue;
       }
 
@@ -743,6 +780,7 @@ export async function callGeminiJsonWithRetry<T>(options: {
   contextLabel: string;
   estimatedInputTokens?: number;
   onProgress?: ProgressCallback;
+  signal?: AbortSignal;
   invokeGemini: (activeModel: string) => Promise<{
     text?: string;
     usageMetadata?: { promptTokenCount?: number };
@@ -754,6 +792,7 @@ export async function callGeminiJsonWithRetry<T>(options: {
     contextLabel,
     estimatedInputTokens,
     onProgress,
+    signal,
     invokeGemini,
     validateParsed,
   } = options;
@@ -763,6 +802,7 @@ export async function callGeminiJsonWithRetry<T>(options: {
     contextLabel,
     estimatedInputTokens,
     onProgress,
+    signal,
     invoke: async (activeModel) => {
       const response = await invokeGemini(activeModel);
       const parsed = parseJsonSafely<T>(response.text, contextLabel);
@@ -771,15 +811,17 @@ export async function callGeminiJsonWithRetry<T>(options: {
           `Incomplete JSON payload returned by Gemini (${contextLabel}).`
         );
       }
-      if (
-        parsed &&
-        typeof parsed === "object" &&
-        response.usageMetadata?.promptTokenCount
-      ) {
-        Object.defineProperty(parsed, "__promptTokenCount", {
-          value: response.usageMetadata.promptTokenCount,
+      if (parsed && typeof parsed === "object") {
+        Object.defineProperty(parsed, "__modelUsed", {
+          value: activeModel,
           enumerable: false,
         });
+        if (response.usageMetadata?.promptTokenCount) {
+          Object.defineProperty(parsed, "__promptTokenCount", {
+            value: response.usageMetadata.promptTokenCount,
+            enumerable: false,
+          });
+        }
       }
       return parsed;
     },
@@ -982,6 +1024,7 @@ export function formatFriendlyGeminiError(
 export interface ProgressResponder {
   isStreaming: boolean;
   isFinished: () => boolean;
+  signal: AbortSignal;
   onProgress: ProgressCallback;
   sendResult: (data: unknown, statusCode?: number) => void;
   sendError: (statusCode: number, errorBody: unknown) => void;
@@ -998,6 +1041,7 @@ export function createProgressResponder(
   let clientAborted = false;
   let finished = false;
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  const abortController = new AbortController();
 
   const clearHeartbeat = () => {
     if (heartbeatTimer !== null) {
@@ -1012,6 +1056,7 @@ export function createProgressResponder(
     if (!res.writableEnded) {
       clientAborted = true;
       clearHeartbeat();
+      abortController.abort(createAbortError("Client closed connection"));
     }
   });
 
@@ -1066,6 +1111,7 @@ export function createProgressResponder(
   return {
     isStreaming: wantsStream,
     isFinished: () => finished || res.writableEnded,
+    signal: abortController.signal,
     onProgress: (info) => {
       if (wantsStream && !finished) {
         writeNdjsonLine({ type: "progress", ...info });

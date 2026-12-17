@@ -2053,7 +2053,7 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
                       value={titleHint}
                       onChange={(e) => setTitleHint(e.target.value)}
                       placeholder="Auto-detected if blank"
-                      className="studio-input"
+                      className="studio-input w-full px-3 py-1.5"
                     />
                   </div>
 
@@ -2066,7 +2066,7 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
                       value={myanmarTitleInput}
                       onChange={(e) => setMyanmarTitleInput(e.target.value)}
                       placeholder="ဥပမာ - ယုန်နှင့်လိပ် ပြေးပွဲ"
-                      className="studio-input font-myanmar"
+                      className="studio-input w-full px-3 py-1.5 font-myanmar"
                     />
                   </div>
                 </div>
@@ -2077,7 +2077,7 @@ export const StoryStudioView: React.FC<StoryStudioViewProps> = ({
                   value={storyText}
                   onChange={(e) => setStoryText(e.target.value)}
                   placeholder="Paste your short story, novel chapters, or Burmese tale here..."
-                  className="studio-input font-myanmar leading-relaxed resize-y"
+                  className="studio-input w-full min-h-[220px] px-3 py-2 font-myanmar leading-relaxed resize-y block"
                 />
 
                 {/* Small grey meta: Pages, Chars, Language */}

@@ -138,31 +138,48 @@ export async function fetchWithProgress<T = Record<string, unknown>>(
       }
     };
 
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop() ?? '';
-      for (const line of lines) {
-        processLine(line);
+    const abortHandler = () => {
+      reader.cancel().catch(() => {});
+    };
+    init.signal?.addEventListener('abort', abortHandler, { once: true });
+
+    try {
+      while (true) {
+        if (init.signal?.aborted) {
+          throw new DOMException('Request aborted', 'AbortError');
+        }
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
+        for (const line of lines) {
+          processLine(line);
+        }
       }
-    }
 
-    buffer += decoder.decode();
-    if (buffer.trim()) {
-      processLine(buffer);
-    }
+      buffer += decoder.decode();
+      if (buffer.trim()) {
+        processLine(buffer);
+      }
 
-    if (!hasResult) {
-      throw new StructuredApiError(
-        'Server stream ended unexpectedly without a final response.',
-        502,
-        { code: 'STREAM_INCOMPLETE' }
-      );
-    }
+      if (init.signal?.aborted) {
+        throw new DOMException('Request aborted', 'AbortError');
+      }
 
-    return resultData as T;
+      if (!hasResult) {
+        throw new StructuredApiError(
+          'Server stream ended unexpectedly without a final response.',
+          502,
+          { code: 'STREAM_INCOMPLETE' }
+        );
+      }
+
+      return resultData as T;
+    } finally {
+      init.signal?.removeEventListener('abort', abortHandler);
+      reader.releaseLock();
+    }
   }
 
   // Standard JSON response fallback

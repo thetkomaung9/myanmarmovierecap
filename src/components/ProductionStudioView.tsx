@@ -27,6 +27,7 @@ import {
   MovieRecapProject,
   MovieSeriesMeta,
   MovieSeriesPart,
+  MovieSeriesPartStatus,
 } from '../data/recapCatalog';
 import { VideoExportAndVeoModal } from './VideoExportAndVeoModal';
 import { ExportResultPanel } from './ExportResultPanel';
@@ -39,6 +40,7 @@ import { renderProjectToMp4 } from '../utils/videoRenderer';
 import {
   RENDERS_UPDATED_EVENT,
   SavedRenderRecord,
+  deleteRender,
   listRenders,
 } from '../utils/renderStore';
 import {
@@ -136,6 +138,11 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
   >({});
   const [previewRenderRecord, setPreviewRenderRecord] =
     useState<SavedRenderRecord | null>(null);
+  const [regenerateConfirmState, setRegenerateConfirmState] = useState<{
+    part: MovieSeriesPart;
+    includeFollowing: boolean;
+  } | null>(null);
+  const partAbortControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     latestProjectsRef.current = projects;
@@ -848,7 +855,26 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
     }
   };
 
-  const runGenerateSinglePart = async (part: MovieSeriesPart): Promise<boolean> => {
+  const isPartAbortError = (err: unknown): boolean =>
+    stopRequestedRef.current ||
+    Boolean(partAbortControllerRef.current?.signal.aborted) ||
+    (err instanceof DOMException && err.name === 'AbortError') ||
+    (err instanceof Error &&
+      (err.name === 'AbortError' || err.message.toLowerCase() === 'cancelled'));
+
+  const handleStopPartsWork = () => {
+    stopRequestedRef.current = true;
+    partAbortControllerRef.current?.abort(
+      new DOMException('Stopped by user', 'AbortError')
+    );
+    setBatchPartStatusText('Stopping...');
+    appendLog('Stop requested — cancelling active part request and halting queue.');
+  };
+
+  const runGenerateSinglePart = async (
+    part: MovieSeriesPart,
+    signal?: AbortSignal
+  ): Promise<boolean> => {
     const currentList = latestProjectsRef.current;
     const partProj =
       currentList.find((p) => p.id === part.projectId) ||
@@ -856,16 +882,24 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
     const seriesNow = partProj?.series || project.series;
     if (!partProj || !seriesNow) return false;
 
+    const previousStatus: MovieSeriesPartStatus =
+      part.status === 'ready' || part.status === 'rendered'
+        ? part.status
+        : 'pending';
+    const isRegenerate =
+      previousStatus === 'ready' || previousStatus === 'rendered';
+
     const analyzingSeries = updateSeriesPartStatus(seriesNow, part.index, {
       status: 'analyzing',
+      previousStatus,
     });
     commitSeriesProjectsUpdate(seriesNow.seriesId, analyzingSeries);
     setPipelineError(null);
     setBatchPartStatusText(
-      `Generating Part ${part.index}/${seriesNow.partCount} (${formatShortTime(part.startSec)}–${formatShortTime(part.endSec)})...`
+      `${isRegenerate ? 'Regenerating' : 'Generating'} Part ${part.index}/${seriesNow.partCount} (${formatShortTime(part.startSec)}–${formatShortTime(part.endSec)})...`
     );
     appendLog(
-      `Generating Part ${part.index}/${seriesNow.partCount} (${formatShortTime(part.startSec)}–${formatShortTime(part.endSec)})...`
+      `${isRegenerate ? 'Regenerating' : 'Generating'} Part ${part.index}/${seriesNow.partCount} (${formatShortTime(part.startSec)}–${formatShortTime(part.endSec)})...`
     );
 
     try {
@@ -873,12 +907,32 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
         targetProject: { ...partProj, series: analyzingSeries },
         allProjects: latestProjectsRef.current,
         part,
-        shouldCancel: () => stopRequestedRef.current,
+        signal,
+        shouldCancel: () => stopRequestedRef.current || Boolean(signal?.aborted),
         onStatus: (msg) => {
           setPipelineStepLabel(msg);
           setBatchPartStatusText(msg);
         },
       });
+
+      if (isRegenerate) {
+        try {
+          const existingRenders = await listRenders(part.projectId);
+          await Promise.all(existingRenders.map((r) => deleteRender(r.id)));
+          setSeriesPartRenders((prev) => {
+            if (!prev[part.projectId]) return prev;
+            const next = { ...prev };
+            delete next[part.projectId];
+            return next;
+          });
+          setPreviewRenderRecord((prev) =>
+            prev?.projectId === part.projectId ? null : prev
+          );
+        } catch {
+          // Ignore render cleanup errors
+        }
+      }
+
       commitSeriesProjectsUpdate(
         seriesNow.seriesId,
         result.nextSeries,
@@ -897,9 +951,21 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
         latestProjectsRef.current.find((p) => p.series?.seriesId === seriesNow.seriesId)
           ?.series || seriesNow;
       const revertedSeries = updateSeriesPartStatus(latestSeries, part.index, {
-        status: 'pending',
+        status: previousStatus,
+        previousStatus: undefined,
       });
       commitSeriesProjectsUpdate(seriesNow.seriesId, revertedSeries);
+
+      if (isPartAbortError(err)) {
+        setPipelineStepLabel('Stopped');
+        const stopMsg =
+          previousStatus === 'pending'
+            ? `Stopped Part ${part.index} — reset to pending.`
+            : `Stopped Part ${part.index} regeneration — kept previous version.`;
+        setBatchPartStatusText(stopMsg);
+        appendLog(stopMsg);
+        return false;
+      }
 
       const payload = extractApiErrorPayload(err);
       const msg =
@@ -919,10 +985,64 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
   const handleGeneratePartClick = async (part: MovieSeriesPart) => {
     if (isBatchGeneratingParts || isBatchRenderingParts || isPipelineRunning) return;
     stopRequestedRef.current = false;
+    const controller = new AbortController();
+    partAbortControllerRef.current = controller;
     setIsBatchGeneratingParts(true);
     try {
-      await runGenerateSinglePart(part);
+      await runGenerateSinglePart(part, controller.signal);
     } finally {
+      if (partAbortControllerRef.current === controller) {
+        partAbortControllerRef.current = null;
+      }
+      setIsBatchGeneratingParts(false);
+    }
+  };
+
+  const handleExecuteRegenerate = async (
+    targetPart: MovieSeriesPart,
+    includeFollowing: boolean
+  ) => {
+    if (
+      !activeSeries ||
+      isBatchGeneratingParts ||
+      isBatchRenderingParts ||
+      isPipelineRunning
+    ) {
+      return;
+    }
+    setRegenerateConfirmState(null);
+    const partsToRun = activeSeries.parts
+      .filter((p) =>
+        includeFollowing ? p.index >= targetPart.index : p.index === targetPart.index
+      )
+      .sort((a, b) => a.index - b.index);
+    if (partsToRun.length === 0) return;
+
+    stopRequestedRef.current = false;
+    const controller = new AbortController();
+    partAbortControllerRef.current = controller;
+    setIsBatchGeneratingParts(true);
+    setActiveBottomTab('logs');
+    try {
+      for (const candidate of partsToRun) {
+        if (stopRequestedRef.current || controller.signal.aborted) {
+          setBatchPartStatusText('Stopped part regeneration queue.');
+          break;
+        }
+        const latestSeries =
+          latestProjectsRef.current.find(
+            (p) => p.series?.seriesId === activeSeries.seriesId
+          )?.series || activeSeries;
+        const freshPart =
+          latestSeries.parts.find((p) => p.index === candidate.index) || candidate;
+        onSelectProject(freshPart.projectId);
+        const ok = await runGenerateSinglePart(freshPart, controller.signal);
+        if (!ok) break;
+      }
+    } finally {
+      if (partAbortControllerRef.current === controller) {
+        partAbortControllerRef.current = null;
+      }
       setIsBatchGeneratingParts(false);
     }
   };
@@ -935,10 +1055,15 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
     if (!nextPending) return;
     onSelectProject(nextPending.projectId);
     stopRequestedRef.current = false;
+    const controller = new AbortController();
+    partAbortControllerRef.current = controller;
     setIsBatchGeneratingParts(true);
     try {
-      await runGenerateSinglePart(nextPending);
+      await runGenerateSinglePart(nextPending, controller.signal);
     } finally {
+      if (partAbortControllerRef.current === controller) {
+        partAbortControllerRef.current = null;
+      }
       setIsBatchGeneratingParts(false);
     }
   };
@@ -951,19 +1076,24 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
     if (pendingList.length === 0) return;
 
     stopRequestedRef.current = false;
+    const controller = new AbortController();
+    partAbortControllerRef.current = controller;
     setIsBatchGeneratingParts(true);
     setActiveBottomTab('logs');
     try {
       for (const pendingPart of pendingList) {
-        if (stopRequestedRef.current) {
+        if (stopRequestedRef.current || controller.signal.aborted) {
           setBatchPartStatusText('Stopped remaining parts generation.');
           break;
         }
         onSelectProject(pendingPart.projectId);
-        const ok = await runGenerateSinglePart(pendingPart);
+        const ok = await runGenerateSinglePart(pendingPart, controller.signal);
         if (!ok) break;
       }
     } finally {
+      if (partAbortControllerRef.current === controller) {
+        partAbortControllerRef.current = null;
+      }
       setIsBatchGeneratingParts(false);
     }
   };
@@ -1178,10 +1308,14 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
 
           <button
             onClick={() => {
-              stopRequestedRef.current = true;
-              appendLog('Stop requested — halting at next checkpoint.');
+              if (isBatchGeneratingParts || isBatchRenderingParts) {
+                handleStopPartsWork();
+              } else {
+                stopRequestedRef.current = true;
+                appendLog('Stop requested — halting at next checkpoint.');
+              }
             }}
-            disabled={!isPipelineRunning}
+            disabled={!isPipelineRunning && !isBatchGeneratingParts && !isBatchRenderingParts}
             className="studio-btn-secondary px-3 py-1.5 disabled:opacity-40 text-[#E5534B] text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Square className="w-3.5 h-3.5" strokeWidth={1.75} />
@@ -1214,12 +1348,22 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
                 {activeSeries.parts.map((part) => {
                   const isActive = part.projectId === project.id;
                   const rangeTooltip = `${formatShortTime(part.startSec)}–${formatShortTime(part.endSec)}`;
+                  const isFallbackPart = Boolean(
+                    part.usedFallbackModel ||
+                      (part.model &&
+                        part.model.toLowerCase().includes('flash') &&
+                        !part.model.toLowerCase().includes('hydrogen'))
+                  );
                   return (
                     <button
                       key={part.projectId}
                       type="button"
                       onClick={() => onSelectProject(part.projectId)}
-                      title={`Part ${part.index} · ${rangeTooltip} (${part.status})`}
+                      title={
+                        isFallbackPart
+                          ? `Part ${part.index} · ${rangeTooltip} (${part.status}) · Made with fallback model — Regenerate for better quality`
+                          : `Part ${part.index} · ${rangeTooltip} (${part.status})`
+                      }
                       className={`px-2.5 py-1 rounded text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
                         isActive
                           ? 'bg-[#1F2125] border border-[#E8833A] text-[#E8E9EB]'
@@ -1242,6 +1386,15 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
                         <span className="w-2 h-2 rounded-full bg-[#6B7079]" />
                       )}
                       <span>Part {part.index}</span>
+                      {isFallbackPart &&
+                        (part.status === 'ready' || part.status === 'rendered') && (
+                          <span
+                            title="Made with fallback model — Regenerate for better quality"
+                            className="px-1 py-0 rounded bg-[#26292D] border border-[#2C2F34] text-[10px] font-medium text-[#9A9EA6]"
+                          >
+                            Flash
+                          </span>
+                        )}
                     </button>
                   );
                 })}
@@ -1264,6 +1417,38 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
+              {activeSeriesPart?.status === 'pending' && (
+                <button
+                  type="button"
+                  disabled={isBatchGeneratingParts || isBatchRenderingParts || isPipelineRunning}
+                  onClick={() => handleGeneratePartClick(activeSeriesPart)}
+                  className="studio-btn-secondary px-2.5 py-1 text-xs flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
+                >
+                  <Play className="w-3.5 h-3.5 text-[#E8833A]" strokeWidth={1.75} />
+                  <span>Generate Part {activeSeriesPart.index}</span>
+                </button>
+              )}
+
+              {activeSeriesPart &&
+                (activeSeriesPart.status === 'ready' ||
+                  activeSeriesPart.status === 'rendered') && (
+                  <button
+                    type="button"
+                    disabled={isBatchGeneratingParts || isBatchRenderingParts || isPipelineRunning}
+                    onClick={() =>
+                      setRegenerateConfirmState({
+                        part: activeSeriesPart,
+                        includeFollowing: false,
+                      })
+                    }
+                    className="studio-btn-secondary px-2.5 py-1 text-xs flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
+                    title={`Regenerate Part ${activeSeriesPart.index}`}
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 text-[#E8833A]" strokeWidth={1.75} />
+                    <span>Regenerate</span>
+                  </button>
+                )}
+
               {activeSeries.parts.some((p) => p.status === 'pending') && (
                 <>
                   <button
@@ -1292,6 +1477,18 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
                 </>
               )}
 
+              {(isBatchGeneratingParts || isBatchRenderingParts) && (
+                <button
+                  type="button"
+                  onClick={handleStopPartsWork}
+                  className="studio-btn-secondary px-2.5 py-1 text-xs text-[#E5534B] flex items-center gap-1.5 cursor-pointer"
+                  title="Stop running part generation or batch render"
+                >
+                  <Square className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  <span>Stop</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 disabled={
@@ -1313,6 +1510,75 @@ export const ProductionStudioView: React.FC<ProductionStudioViewProps> = ({
               </button>
             </div>
           </div>
+
+          {regenerateConfirmState && (
+            <div
+              role="dialog"
+              aria-label={`Regenerate Part ${regenerateConfirmState.part.index}`}
+              className="p-3 bg-[#0F1012] border border-[#2C2F34] border-l-[3px] border-l-[#E8833A] rounded-md space-y-2.5 text-xs"
+            >
+              <div className="space-y-0.5">
+                <div className="font-semibold text-[#E8E9EB]">
+                  Regenerate Part {regenerateConfirmState.part.index}
+                </div>
+                <p className="text-[#9A9EA6] font-myanmar">
+                  This replaces Part {regenerateConfirmState.part.index}'s script, voice and render · အပိုင်း{' '}
+                  {regenerateConfirmState.part.index} ကို အသစ်ပြန်ထုတ်မည်
+                </p>
+              </div>
+
+              {regenerateConfirmState.part.index < activeSeries.partCount && (
+                <label className="flex items-start gap-2 cursor-pointer text-[#9A9EA6]">
+                  <input
+                    type="checkbox"
+                    checked={regenerateConfirmState.includeFollowing}
+                    onChange={(e) =>
+                      setRegenerateConfirmState((prev) =>
+                        prev
+                          ? { ...prev, includeFollowing: e.target.checked }
+                          : null
+                      )
+                    }
+                    className="mt-0.5 accent-[#E8833A]"
+                  />
+                  <span className="leading-snug">
+                    Regenerate from here (Parts {regenerateConfirmState.part.index}–
+                    {activeSeries.partCount} sequentially) ·{' '}
+                    <span className="text-[#6B7079] font-myanmar">
+                      နောက်ပိုင်းအပိုင်းများကိုပါ ဆက်တိုက်အသစ်ပြန်ထုတ်မည်
+                    </span>
+                  </span>
+                </label>
+              )}
+
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRegenerateConfirmState(null)}
+                  className="studio-btn-secondary px-2.5 py-1 text-xs cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleExecuteRegenerate(
+                      regenerateConfirmState.part,
+                      regenerateConfirmState.includeFollowing
+                    )
+                  }
+                  className="studio-btn-primary px-3 py-1 text-xs flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  <span>
+                    {regenerateConfirmState.includeFollowing
+                      ? `Regenerate Parts ${regenerateConfirmState.part.index}–${activeSeries.partCount}`
+                      : `Regenerate Part ${regenerateConfirmState.part.index}`}
+                  </span>
+                </button>
+              </div>
+            </div>
+          )}
 
           {(batchPartStatusText || Object.keys(seriesPartRenders).length > 0) && (
             <div className="pt-2 border-t border-[#2C2F34] flex flex-wrap items-center justify-between gap-2 text-[11px]">

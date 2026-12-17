@@ -85,6 +85,9 @@ export interface MovieSeriesPart {
   status: MovieSeriesPartStatus;
   projectId: string;
   partSummary?: string;
+  model?: string;
+  usedFallbackModel?: boolean;
+  previousStatus?: MovieSeriesPartStatus;
 }
 
 export interface MovieSeriesMeta {

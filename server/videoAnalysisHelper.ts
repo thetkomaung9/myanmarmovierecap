@@ -36,6 +36,8 @@ export interface VideoAnalysisPayload {
   loglineEn?: string;
   loglineMm?: string;
   partSummary?: string;
+  model?: string;
+  usedFallbackModel?: boolean;
   segments?: VideoAnalysisSegment[];
 }
 
@@ -347,6 +349,7 @@ export async function analyzeVideoWithLowResAndChunking(params: {
   partCount?: number;
   previousPartsSummary?: string;
   onProgress?: ProgressCallback;
+  signal?: AbortSignal;
   aiClient?: ReturnType<typeof getGenAIClient>;
 }): Promise<VideoAnalysisPayload> {
   const {
@@ -362,6 +365,7 @@ export async function analyzeVideoWithLowResAndChunking(params: {
     partCount,
     previousPartsSummary,
     onProgress,
+    signal,
     aiClient,
   } = params;
 
@@ -446,11 +450,13 @@ export async function analyzeVideoWithLowResAndChunking(params: {
       contextLabel,
       estimatedInputTokens,
       onProgress,
+      signal,
       invokeGemini: async (activeModel) =>
         ai.models.generateContent({
           model: activeModel,
           contents: [fileDataPart, { text: promptText }],
           config: {
+            abortSignal: signal,
             mediaResolution: MediaResolution.MEDIA_RESOLUTION_LOW,
             responseMimeType: "application/json",
             responseSchema: schema,
@@ -472,6 +478,11 @@ export async function analyzeVideoWithLowResAndChunking(params: {
     if (fullDurationSec) {
       singleResult.sourceDurationMinutes = Number((fullDurationSec / 60).toFixed(2));
     }
+    const modelUsed =
+      (singleResult as { __modelUsed?: string }).__modelUsed ||
+      GEMINI_MODELS.RECAP_WRITER;
+    singleResult.model = modelUsed;
+    singleResult.usedFallbackModel = modelUsed !== GEMINI_MODELS.RECAP_WRITER;
     return singleResult;
   }
 
@@ -493,8 +504,14 @@ export async function analyzeVideoWithLowResAndChunking(params: {
   let primaryMeta: VideoAnalysisPayload | null = null;
   const mergedSegments: VideoAnalysisSegment[] = [];
   const chunkSummaries: string[] = [];
+  const chunkModels: string[] = [];
 
   for (let idx = 0; idx < windows.length; idx++) {
+    if (signal?.aborted) {
+      const abortErr = new Error("Client disconnected");
+      abortErr.name = "AbortError";
+      throw abortErr;
+    }
     const win = windows[idx];
     const winDur = Math.max(10, win.end - win.start);
 
@@ -543,11 +560,13 @@ export async function analyzeVideoWithLowResAndChunking(params: {
       contextLabel: `${contextLabel}-chunk-${idx + 1}`,
       estimatedInputTokens,
       onProgress,
+      signal,
       invokeGemini: async (activeModel) =>
         ai.models.generateContent({
           model: activeModel,
           contents: [chunkPart, { text: chunkPrompt }],
           config: {
+            abortSignal: signal,
             mediaResolution: MediaResolution.MEDIA_RESOLUTION_LOW,
             responseMimeType: "application/json",
             responseSchema: schema,
@@ -556,6 +575,11 @@ export async function analyzeVideoWithLowResAndChunking(params: {
       validateParsed: (obj) =>
         Boolean(obj && Array.isArray(obj.segments) && obj.segments.length > 0),
     });
+
+    const chunkModel =
+      (chunkResult as { __modelUsed?: string }).__modelUsed ||
+      GEMINI_MODELS.RECAP_WRITER;
+    chunkModels.push(chunkModel);
 
     if (!primaryMeta) {
       primaryMeta = chunkResult;
@@ -573,8 +597,16 @@ export async function analyzeVideoWithLowResAndChunking(params: {
     mergedSegments.push(...normalizedChunk);
   }
 
+  const fallbackModelUsed = chunkModels.find(
+    (m) => m !== GEMINI_MODELS.RECAP_WRITER
+  );
+  const resolvedModel =
+    fallbackModelUsed || chunkModels[0] || GEMINI_MODELS.RECAP_WRITER;
+
   return {
     ...(primaryMeta || {}),
+    model: resolvedModel,
+    usedFallbackModel: resolvedModel !== GEMINI_MODELS.RECAP_WRITER,
     partSummary:
       chunkSummaries.join(" ").slice(0, 600) || primaryMeta?.partSummary || "",
     sourceDurationMinutes: Number(
